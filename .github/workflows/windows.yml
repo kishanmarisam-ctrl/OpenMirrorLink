@@ -12,6 +12,9 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 jobs:
   build:
+    permissions:
+      contents: read
+      id-token: write
     runs-on: windows-2022
     timeout-minutes: 50
     env:
@@ -23,6 +26,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -41,6 +45,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
       - run: node scripts/android.mjs
@@ -68,7 +74,39 @@ jobs:
           export UCRT_ROOT="$(cygpath -m /ucrt64)"
           bash scripts/uxplay.sh
       - run: node scripts/notices.mjs
-      - run: npm run package
+      - name: Build unsigned test packages
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        shell: pwsh
+        run: |
+          npm run package
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+          # Make sure the release check actually rejects our unsigned CI build.
+          $env:SIGNING_PUBLISHER = 'Test publisher'
+          try {
+            ./scripts/verify-signatures.ps1
+            throw 'Unsigned test build passed the release check'
+          } catch {
+            if ($_.Exception.Message -notlike 'Missing or invalid Authenticode signature*') { throw }
+          }
+      - name: Authenticate to Microsoft Artifact Signing
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign and verify release packages
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
+          SIGNING_PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          npm run package -- --config scripts/signed-config.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Signed packaging failed' }
+          ./scripts/verify-signatures.ps1
       - run: python -m pip install platformio==6.2.0
       - run: pio run
       - run: python scripts/firmware.py

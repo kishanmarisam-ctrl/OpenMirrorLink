@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, statSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { crc32 } from "node:zlib";
+import { verifyNsis } from "./nsis.mjs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 const root = "out/win-unpacked";
@@ -56,20 +56,7 @@ for (const name of [
     assert.equal(data[0x10000], 0xe9);
   } else {
     assert.ok(data.length > 50000000);
-    const sig = data.indexOf(
-      Buffer.from("efbeadde4e756c6c736f6674496e7374", "hex"),
-    );
-    assert.ok(sig > 0);
-    const end = sig - 4 + data.readUInt32LE(sig + 20);
-    assert.equal(end, data.length, "NSIS archive size");
-    // NSIS portable.nsi sets CRCCheck off (flag 4). Test the inner archive separately.
-    const noCrc = Boolean(data.readUInt32LE(sig - 4) & 4);
-    if (noCrc) assert.equal(name, "MirrorLink-Portable.exe");
-    else assert.equal(
-      crc32(data.subarray(512, end - 4)),
-      data.readUInt32LE(end - 4),
-      "NSIS CRC",
-    );
+    verifyNsis(data, name);
   }
   hashes.push(createHash("sha256").update(data).digest("hex") + "  " + name);
 }
