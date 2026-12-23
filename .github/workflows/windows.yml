@@ -1,0 +1,128 @@
+name: Windows x64
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 50
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      PLATFORMIO_SETTING_ENABLE_TELEMETRY: "no"
+      ELECTRON_BUILDER_COMPRESSION_LEVEL: '3'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run check
+      - run: npm run ui
+      - name: Check version before release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+      - run: node scripts/android.mjs
+      - run: dotnet publish native -c Release -o vendor/hid
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            curl tar unzip
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libplist
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+      - name: Build UxPlay and collect runtime DLLs
+        shell: msys2 {0}
+        run: |
+          export UCRT_ROOT="$(cygpath -m /ucrt64)"
+          bash scripts/uxplay.sh
+      - run: node scripts/notices.mjs
+      - run: npm run package
+      - run: python -m pip install platformio==6.2.0
+      - run: pio run
+      - run: python scripts/firmware.py
+      - run: node scripts/verify.mjs
+      - name: Test NSIS archives, dependencies and packaged startup
+        shell: pwsh
+        run: |
+          foreach ($name in 'Setup','Portable') {
+            7z t "out/MirrorLink-$name.exe"
+            if ($LASTEXITCODE -ne 0) { throw "Archive verification failed" }
+          }
+          $app = Resolve-Path out/win-unpacked
+          & "$app/resources/vendor/android/adb.exe" version
+          if ($LASTEXITCODE -ne 0) { throw 'ADB failed' }
+          $help = & "$app/resources/vendor/airplay/uxplay.exe" -h 2>&1 | Out-String
+          if ($help -notmatch 'vrtp') { throw 'UxPlay failed' }
+          $p = Start-Process "$app/MirrorLink.exe" -ArgumentList '--smoke' -PassThru
+          if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw 'Startup failed' }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MirrorLink-Windows-x64
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            out/MirrorLink-Setup.exe
+            out/MirrorLink-Portable.exe
+            out/MirrorLink-ESP32.bin
+            out/SHA256SUMS.txt
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: MirrorLink-Windows-x64
+          path: out
+      - name: Publish tested beta and check downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          (cd out && sha256sum -c SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "MirrorLink $GITHUB_REF_NAME · Windows beta" --notes-file RELEASE.md out/*
+          gh release download "$GITHUB_REF_NAME" --dir downloaded
+          cmp out/SHA256SUMS.txt downloaded/SHA256SUMS.txt
+          (cd downloaded && sha256sum -c SHA256SUMS.txt)
