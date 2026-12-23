@@ -255,15 +255,49 @@ test("only a live AirPlay generation can accept a pending HID attachment", async
   );
   await sessions.start("ios", "balanced");
   current.status("Mirroring", "");
-  assert.equal(sessions.liveGeneration("ios"), undefined);
+  assert.equal(sessions.inputGeneration("ios"), undefined);
   current.frame(Buffer.of(1), true);
-  const generation = sessions.liveGeneration("ios");
+  const generation = sessions.inputGeneration("ios");
   assert.ok(generation);
   current.status("Disconnected", "");
-  assert.equal(sessions.liveGeneration("ios"), undefined);
+  assert.equal(sessions.inputGeneration("ios"), undefined);
   current.status("Mirroring", "");
   current.frame(Buffer.of(2), true);
-  assert.notEqual(sessions.liveGeneration("ios"), generation);
+  assert.notEqual(sessions.inputGeneration("ios"), generation);
   sessions.close();
-  assert.equal(sessions.liveGeneration("ios"), undefined);
+  assert.equal(sessions.inputGeneration("ios"), undefined);
+});
+
+test("creator sessions keep both previews live while blocking Android and iOS input", async () => {
+  const feeds = new Map<string, Sink>();
+  const video: Frame[] = [],
+    states: Status[] = [],
+    input: Input[] = [];
+  const sessions = new Sessions(
+    (id, q, sink) => {
+      assert.equal(q, "creator");
+      feeds.set(id, sink);
+      return { input: (i) => input.push(i), close() {} };
+    },
+    (s) => states.push(s),
+    (f) => video.push(f),
+  );
+  for (const id of ["phone", "ios"]) {
+    await sessions.start(id, "creator");
+    const sink = feeds.get(id)!;
+    sink.status(id === "ios" ? "Pointer Control" : "Direct Control", "");
+    sink.frame(Buffer.of(1), true);
+    assert.equal(states.at(-1)?.mode, "Mirroring");
+    assert.equal(sessions.inputGeneration(id), undefined);
+    sessions.select(id);
+    sessions.input(id, video.at(-1)!.generation, { type: "down", x: 0, y: 0 });
+  }
+  feeds.get("phone")!.frame(Buffer.of(2), false);
+  feeds.get("ios")!.frame(Buffer.of(2), false);
+  assert.deepEqual(
+    video.map((f) => f.id),
+    ["phone", "ios", "phone", "ios"],
+  );
+  assert.ok(input.every((i) => i.type === "release"));
+  sessions.close();
 });

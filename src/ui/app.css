@@ -489,3 +489,29 @@ article input {
     display: none;
   }
 }
+.creator .cell {
+  min-width: 240px;
+}
+.creator .panelhead > div {
+  min-width: 0;
+}
+.stalled {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 94%;
+  text-align: center;
+  padding: 8px 12px;
+  background: #382505;
+  border: 1px solid #dba045;
+  border-radius: 8px;
+  color: #ffdb9f;
+  font-size: 13px;
+}
+@media (max-width: 1030px) {
+  .creator .metrics {
+    display: none;
+  }
+}

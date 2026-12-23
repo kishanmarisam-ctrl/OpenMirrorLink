@@ -1,7 +1,8 @@
 export type Mode =
   "Disconnected" | "Mirroring" | "Pointer Control" | "Direct Control";
-export type Quality = "balanced" | "high" | "economy";
+export type Quality = keyof typeof presets;
 export const presets = {
+  creator: [960, 24, 2000000],
   balanced: [1600, 45, 6000000],
   high: [1920, 60, 10000000],
   economy: [1024, 30, 3000000],

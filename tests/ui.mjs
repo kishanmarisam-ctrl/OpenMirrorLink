@@ -26,13 +26,14 @@ try {
       const w = globalThis;
       w.actions = [];
       w.captures = [];
+      w.feeds = new Map();
       w.mirror = {
         list: async () => [
           { id: "test-android", state: "device", name: "Test phone" },
         ],
         status: (cb) => on("status", cb),
         frame: (cb) => on("frame", cb),
-        start: async (id) => {
+        start: async (id, quality) => {
           const g = ++generation;
           emit("status", {
             id,
@@ -40,15 +41,20 @@ try {
             mode: id === "ios" ? "Mirroring" : "Direct Control",
             detail: "fixture",
           });
-          emit("frame", {
-            id,
-            generation: g,
-            time: Date.now(),
-            bytes: new Uint8Array(bytes),
-            key: true,
-          });
+          const send = () =>
+            emit("frame", {
+              id,
+              generation: g,
+              time: Date.now(),
+              bytes: new Uint8Array(bytes),
+              key: true,
+            });
+          w.feeds.set(id, { quality, send });
+          send();
         },
-        stop: async () => {},
+        stop: async (id) => {
+          w.feeds.delete(id);
+        },
         select: () => {},
         input: (id, g, e) => w.actions.push({ id, g, ...e }),
         save: async (ext, b) => {
@@ -150,7 +156,7 @@ try {
     );
   assert.equal(await canClose(), false);
   await page.waitForFunction(() => !!globalThis.finishSave);
-  await page.getByTitle("Disconnect").last().click();
+  await page.getByTitle("Disconnect", { exact: true }).last().click();
   assert.equal(await canClose(), false);
   await page.evaluate(() => globalThis.finishSave());
   assert.equal(await canClose(), true);
@@ -160,11 +166,60 @@ try {
   await page.getByTitle("Stream settings").click();
   await page.getByRole("combobox").selectOption("high");
   await page.keyboard.press("Escape");
-  await page.getByTitle("Disconnect").click();
+  await page.getByTitle("Disconnect", { exact: true }).click();
   await page.getByText("Connect your first device").waitFor();
+  const creator = page.getByRole("button", { name: "Creator mode" });
+  await creator.click();
+  await page.getByText("Test phone").click();
+  await first.waitFor({ state: "visible" });
+  await page.getByText("AirPlay receiver").click();
+  await page.getByText("Start receiver").click();
+  await second.waitFor({ state: "visible" });
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...globalThis.feeds.values()].map((f) => f.quality),
+    ),
+    ["creator", "creator"],
+  );
+  assert.equal(await page.getByTitle("Bluetooth pointer").count(), 0);
+  assert.equal(await page.getByTitle("Rotate device").count(), 0);
+  await page.evaluate(() => {
+    globalThis.actions = [];
+  });
+  await first.click();
+  await page.keyboard.press("a");
+  await second.click();
+  await page.keyboard.press("b");
+  assert.equal(
+    await page.evaluate(
+      () => globalThis.actions.filter((i) => i.type !== "release").length,
+    ),
+    0,
+  );
+  await page.evaluate(() => {
+    globalThis.previewTimer = globalThis.setInterval(
+      () => globalThis.feeds.get("ios").send(),
+      150,
+    );
+  });
+  await page
+    .locator(".panel")
+    .first()
+    .getByText("No new frames", { exact: false })
+    .waitFor();
+  assert.equal(await page.locator(".stalled").count(), 1);
+  await page.evaluate(() => {
+    globalThis.clearInterval(globalThis.previewTimer);
+    globalThis.feeds.get("test-android").send();
+  });
+  await page.locator(".stalled").waitFor({ state: "hidden" });
+  await page.getByTitle("Disconnect", { exact: true }).last().click();
+  await page.getByTitle("Disconnect", { exact: true }).click();
+  await creator.click();
+  assert.equal(await creator.getAttribute("aria-pressed"), "false");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, theme, settings, disconnect",
+    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, dual creator previews, stalled feed recovery, theme, settings, disconnect",
   );
 } finally {
   await browser.close();

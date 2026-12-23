@@ -72,6 +72,10 @@ export class Sessions {
     const status: Sink["status"] = (mode, detail, pin) => {
       if (!current()) return;
       if (mode === "Disconnected" && s.live) reset();
+      if (s.quality === "creator" && mode !== "Disconnected") {
+        mode = "Mirroring";
+        detail = "View only · Record on the phone";
+      }
       s.mode = mode;
       this.state({ id, generation: s.generation, mode, detail, pin });
     };
@@ -114,9 +118,11 @@ export class Sessions {
       restart("Check installed components");
     }
   }
-  liveGeneration(id: string) {
+  inputGeneration(id: string) {
     const s = this.items.get(id);
-    return s?.live && s.mode !== "Disconnected" ? s.generation : undefined;
+    return s?.live && s.quality !== "creator" && s.mode !== "Disconnected"
+      ? s.generation
+      : undefined;
   }
   select(id: string) {
     if (this.active === id) return;

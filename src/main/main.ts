@@ -121,7 +121,7 @@ else
           hid.disconnect();
           return;
         }
-        const generation = sessions.liveGeneration("ios");
+        const generation = sessions.inputGeneration("ios");
         if (
           generation === undefined ||
           ![s.x, s.y].every(
@@ -129,7 +129,7 @@ else
           ) ||
           !(await hid.list()).some((d) => d.id === id) ||
           request !== bridgeRequest ||
-          sessions.liveGeneration("ios") !== generation
+          sessions.inputGeneration("ios") !== generation
         )
           throw Error("Start mirroring and check Bluetooth settings first");
         hid.attach(id, s);
