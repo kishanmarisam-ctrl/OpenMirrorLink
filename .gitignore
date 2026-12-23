@@ -28,3 +28,6 @@ Thumbs.db
 .vscode/
 .pio/
 vendor/
+
+native/bin/
+native/obj/
