@@ -21,7 +21,7 @@ Creator mode requests a lighter preview (960 px on the long edge, 24 fps, 2 Mbps
 
 ## Installation and use
 
-Use Windows 11 x64. Compare `Get-FileHash .\MirrorLink-Setup.exe` with SHA256SUMS.txt before installing, or verify and start MirrorLink-Portable.exe directly. The builds are unsigned and Windows SmartScreen may warn. Use only trusted builds. The installed version includes an uninstaller and Start Menu shortcut. Device drivers and Windows media features may be needed.
+Use Windows 11 x64. **The 1.0.0 installer and portable EXE are unsigned.** If SmartScreen displays “Windows protected your PC”, cancel the launch and keep Windows protection enabled. See [how to check the download and publisher](docs/windows-signing.md). The installed version includes an uninstaller and Start Menu shortcut. Device drivers and Windows media features may be needed.
 
 - **Android USB** — Enable Developer options and USB debugging. Connect with a data cable, approve the RSA prompt and choose the detected phone. Some vendors require a separate USB debugging security setting for control.
 - **Wireless Android** — On Android 11+ enable Wireless debugging. On the same private LAN enter the pairing address, port and code. Next connect with the debugging address and port. Choose the device after it appears. Only private IPv4 addresses are accepted. Re-pair if the address or trust changes.
@@ -34,6 +34,8 @@ Click the screen to focus it. Android supports drag, swipe, hold, wheel, text an
 Drag the separator between two panels to resize them. Use the toolbar to rotate Android, expand a panel, take PNG screenshots or record silent WebM. Closing the window during a capture stops the recording and keeps the window open during saving. Close again after the save completes. Captures go under Pictures or Videos in MirrorLink. Recordings auto-stop around 240 MB. Settings apply on reconnect, with a maximum target of 1920 px on the longer edge and 60 fps. Frame rate and local receive-to-draw time vary by hardware. DRM-protected content, audio and full Unicode keyboard input are unsupported.
 
 ## Source build
+
+Local and pull request builds are unsigned by default. Release tags require [a verified Windows signing identity](docs/windows-signing.md#release-configuration).
 
 Use Node 24, .NET 8 SDK, Windows x64, Python 3.12 and MSYS2 UCRT64. The [Windows workflow](.github/workflows/windows.yml) lists the exact packages and build steps. Run `npm ci`, `npm run check` and `npm run ui` with Chrome installed. Prepare the pinned Android tools with `node scripts/android.mjs`, run `dotnet publish native -c Release -o vendor/hid`, build UxPlay in UCRT64 with `bash scripts/uxplay.sh`, then run `node scripts/notices.mjs`. Use `npm start` for development and `npm run package` for NSIS. Build the bridge using PlatformIO with `pio run`, then `python scripts/firmware.py` and `node scripts/verify.mjs`.
 
