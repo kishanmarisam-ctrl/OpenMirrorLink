@@ -179,7 +179,7 @@ test("simultaneous sessions isolate input, release on switch and reject old call
     1,
   );
   for (const id of ["a", "ios"]) {
-    s.start(id, "high");
+    await s.start(id, "high");
     open[id].status(id === "a" ? "Direct Control" : "Mirroring", "");
     open[id].frame(Buffer.of(0), true);
   }
@@ -216,3 +216,54 @@ test("simultaneous sessions isolate input, release on switch and reject old call
 });
 test("recognizes real Annex B SPS", () =>
   assert.match(avcCodec(readFileSync("tests/frame.h264")), /^avc1\.42/i));
+
+test("closing or replacing a panel cancels pending Android discovery", async () => {
+  const opened: string[] = [];
+  const sessions = new Sessions(
+    (id, quality) => {
+      opened.push(id + ":" + quality);
+      return { input() {}, close() {} };
+    },
+    () => {},
+    () => {},
+  );
+  const check = async () => true;
+  const closed = sessions.start("a", "balanced", check);
+  sessions.stop("a");
+  const replaced = sessions.start("b", "economy", check);
+  const replacement = sessions.start("b", "high");
+  const pending = sessions.start("c", "balanced", check);
+  sessions.close();
+
+  await Promise.all([closed, replaced, replacement, pending]);
+  await assert.rejects(
+    sessions.start("d", "high", async () => false),
+    /Authorize/,
+  );
+  assert.deepEqual(opened, ["b:high"]);
+});
+
+test("only a live AirPlay generation can accept a pending HID attachment", async () => {
+  let current!: Sink;
+  const sessions = new Sessions(
+    (_id, _q, sink) => {
+      current = sink;
+      return { input() {}, close() {} };
+    },
+    () => {},
+    () => {},
+  );
+  await sessions.start("ios", "balanced");
+  current.status("Mirroring", "");
+  assert.equal(sessions.liveGeneration("ios"), undefined);
+  current.frame(Buffer.of(1), true);
+  const generation = sessions.liveGeneration("ios");
+  assert.ok(generation);
+  current.status("Disconnected", "");
+  assert.equal(sessions.liveGeneration("ios"), undefined);
+  current.status("Mirroring", "");
+  current.frame(Buffer.of(2), true);
+  assert.notEqual(sessions.liveGeneration("ios"), generation);
+  sessions.close();
+  assert.equal(sessions.liveGeneration("ios"), undefined);
+});

@@ -34,27 +34,29 @@ try {
         frame: (cb) => on("frame", cb),
         start: async (id) => {
           const g = ++generation;
-          setTimeout(() => {
-            emit("status", {
-              id,
-              generation: g,
-              mode: id === "ios" ? "Mirroring" : "Direct Control",
-              detail: "fixture",
-            });
-            emit("frame", {
-              id,
-              generation: g,
-              time: Date.now(),
-              bytes: new Uint8Array(bytes),
-              key: true,
-            });
-          }, 200);
+          emit("status", {
+            id,
+            generation: g,
+            mode: id === "ios" ? "Mirroring" : "Direct Control",
+            detail: "fixture",
+          });
+          emit("frame", {
+            id,
+            generation: g,
+            time: Date.now(),
+            bytes: new Uint8Array(bytes),
+            key: true,
+          });
         },
         stop: async () => {},
         select: () => {},
         input: (id, g, e) => w.actions.push({ id, g, ...e }),
-        save: (ext, b) => {
+        save: async (ext, b) => {
           w.captures.push([ext, b.length]);
+          if (w.delaySave)
+            await new Promise((resolve) => {
+              w.finishSave = resolve;
+            });
           return "capture." + ext;
         },
       };
@@ -94,6 +96,11 @@ try {
       [320, 180, true],
     ],
   );
+  const crop = page.getByTitle("Crop portrait padding (9:19.5)");
+  await crop.click();
+  assert.equal(await second.evaluate((c) => c.width), 83);
+  await crop.click();
+  assert.equal(await second.evaluate((c) => c.width), 320);
   await first.click();
   await page.keyboard.press("a");
   await page.mouse.wheel(0, 100);
@@ -123,7 +130,31 @@ try {
   const clip = await page.evaluate(() => globalThis.captures[1]);
   assert.equal(clip[0], "webm");
   assert.ok(clip[1] > 100);
+  // A close request must stop the recorder and protect the asynchronous
+  // write even when its panel has already gone away.
+  await page.evaluate(() => {
+    globalThis.delaySave = true;
+  });
+  await page.getByTitle("Record video").last().click();
+  await second.evaluate(async (c) => {
+    for (let i = 0; i < 8; i++) {
+      await new Promise((resolve) => globalThis.requestAnimationFrame(resolve));
+      c.getContext("2d").fillRect(i * 4, 0, 4, 4);
+    }
+  });
+  const canClose = () =>
+    page.evaluate(() =>
+      globalThis.dispatchEvent(
+        new globalThis.Event("beforeunload", { cancelable: true }),
+      ),
+    );
+  assert.equal(await canClose(), false);
+  await page.waitForFunction(() => !!globalThis.finishSave);
   await page.getByTitle("Disconnect").last().click();
+  assert.equal(await canClose(), false);
+  await page.evaluate(() => globalThis.finishSave());
+  assert.equal(await canClose(), true);
+  assert.equal(await page.evaluate(() => globalThis.captures.length), 3);
   assert.equal(await page.locator("canvas").count(), 1);
   await page.setViewportSize({ width: 800, height: 540 });
   await page.getByTitle("Stream settings").click();
@@ -133,7 +164,7 @@ try {
   await page.getByText("Connect your first device").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, theme, settings, disconnect",
+    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, theme, settings, disconnect",
   );
 } finally {
   await browser.close();

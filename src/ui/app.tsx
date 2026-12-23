@@ -43,7 +43,7 @@ import {
   type Bridge,
   keycodes,
 } from "../shared/model";
-import { Player, save, record } from "./video";
+import { Player, screenshot, record } from "./video";
 import "./app.css";
 const api = window.mirror;
 const ios = { id: "ios", name: "iPhone or iPad", state: "AirPlay" };
@@ -97,7 +97,7 @@ function Panel({
   const panel = useRef<HTMLElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     gen = useRef(0),
-    crop = useRef(0),
+    playerRef = useRef<Player | null>(null),
     pointer = useRef<number | null>(null);
   const [status, setStatus] = useState<Status>({
     id,
@@ -121,6 +121,11 @@ function Panel({
   };
   const live = ready && status.mode !== "Disconnected" && !error;
   const control = live && status.mode !== "Mirroring";
+  const connect = () => {
+    const start = api.start(id, quality);
+    choose();
+    return start;
+  };
   useEffect(() => {
     const player = new Player(
       canvas.current!,
@@ -128,9 +133,11 @@ function Panel({
       setError,
       () => setReady(true),
     );
+    playerRef.current = player;
     const off = api.status((s) => {
       if (s.id !== id) return;
       if (gen.current !== s.generation || s.mode === "Disconnected") {
+        setError("");
         player.close();
         setReady(false);
         setStats("");
@@ -144,12 +151,17 @@ function Panel({
       setStatus(s);
     });
     const frames = api.frame((f) => {
-      if (f.id === id && f.generation === gen.current)
-        player.feed(f, crop.current);
+      if (f.id === id && f.generation === gen.current) player.feed(f);
+    });
+    // Subscribe before starting. The receiver can send its PIN immediately.
+    let mounted = true;
+    void api.start(id, quality).catch((err) => {
+      if (mounted) setStatus((s) => ({ ...s, detail: message(err) }));
     });
     const blur = () => release();
     window.addEventListener("blur", blur);
     return () => {
+      mounted = false;
       off();
       frames();
       player.close();
@@ -179,10 +191,6 @@ function Panel({
     else release();
     pointer.current = null;
   };
-  const screenshot = () =>
-    canvas.current?.toBlob((b) => {
-      if (b) void save(b, "png", notice);
-    });
   const toggleRecord = () => {
     if (capturing) {
       stopRecord();
@@ -291,14 +299,7 @@ function Panel({
                 <b className="pin">{status.pin}</b>
               </>
             )}
-            <button
-              onClick={() =>
-                api
-                  .start(id, quality)
-                  .then(choose)
-                  .catch((e) => notice(message(e)))
-              }
-            >
+            <button onClick={() => connect().catch((e) => notice(message(e)))}>
               <RefreshCw /> Reconnect
             </button>
           </div>
@@ -345,7 +346,7 @@ function Panel({
               title="Crop portrait padding (9:19.5)"
               active={trim}
               action={() => {
-                crop.current = trim ? 0 : 9 / 19.5;
+                playerRef.current?.setCrop(trim ? 0 : 9 / 19.5);
                 setTrim(!trim);
                 release();
               }}
@@ -355,7 +356,11 @@ function Panel({
           </>
         )}
         <i />
-        <Icon title="Screenshot" disabled={!live} action={screenshot}>
+        <Icon
+          title="Screenshot"
+          disabled={!live}
+          action={() => screenshot(canvas.current!, notice)}
+        >
           <Camera />
         </Icon>
         <Icon
@@ -433,20 +438,10 @@ function App() {
     setActive(id);
     api.select(id);
   }
-  async function add(d: Device) {
+  function add(d: Device) {
     setDialog(-1);
-    if (open.some((v) => v.id === d.id)) {
-      choose(d.id);
-      return;
-    }
     setOpen((old) => (old.some((v) => v.id === d.id) ? old : [...old, d]));
-    try {
-      await api.start(d.id, quality);
-      choose(d.id);
-    } catch (e) {
-      setOpen((a) => a.filter((v) => v.id !== d.id));
-      notice(message(e));
-    }
+    choose(d.id);
   }
   function remove(id: string) {
     void api.stop(id);

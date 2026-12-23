@@ -63,20 +63,17 @@ else
       const send = (name: string, arg: unknown) => {
         if (!wc.isDestroyed()) wc.send(name, arg);
       };
-      let iosLive = false;
+      let bridgeRequest = 0;
       const sessions = new Sessions(
         (id, q, sink) =>
           id === "ios" ? airplay(dir, q, sink, hid) : android.open(id, q, sink),
-        (s) => {
-          if (s.id === "ios") iosLive = s.mode !== "Disconnected";
-          send("status", s);
-        },
+        (s) => send("status", s),
         (f) => send("frame", f),
       );
       const cleanup = () => {
         sessions.close();
         hid.disconnect();
-        iosLive = false;
+        bridgeRequest++;
       };
       win.on("blur", () => sessions.release());
       wc.on("did-start-loading", cleanup);
@@ -106,30 +103,33 @@ else
             !existsSync("C:\\msys64\\ucrt64\\bin\\uxplay.exe")
           )
             throw Error("UxPlay receiver is missing");
-        } else if (
-          !(await android.list()).some(
+          return sessions.start(id, q);
+        }
+        return sessions.start(id, q, async () =>
+          (await android.list()).some(
             (d) => d.id === id && d.state === "device",
-          )
-        )
-          throw Error("Authorize the device first");
-        sessions.start(id, q);
+          ),
+        );
       });
       handle("stop", (id: string) => {
         sessions.stop(id);
-        if (id === "ios") iosLive = false;
       });
       handle("bridges", () => hid.list());
       handle("bridge", async (id: string, s: Calibration) => {
+        const request = ++bridgeRequest;
         if (!id) {
           hid.disconnect();
           return;
         }
+        const generation = sessions.liveGeneration("ios");
         if (
+          generation === undefined ||
           ![s.x, s.y].every(
             (n) => Number.isInteger(n) && n >= 100 && n <= 3000,
           ) ||
           !(await hid.list()).some((d) => d.id === id) ||
-          !iosLive
+          request !== bridgeRequest ||
+          sessions.liveGeneration("ios") !== generation
         )
           throw Error("Start mirroring and check Bluetooth settings first");
         hid.attach(id, s);
