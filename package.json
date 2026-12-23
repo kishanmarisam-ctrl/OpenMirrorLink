@@ -14,7 +14,7 @@
     "lint": "eslint src tests scripts",
     "test": "tsx --test tests/*.test.ts",
     "start": "npm run build && electron .",
-    "package": "npm run build && electron-builder --win --x64 --publish never",
+    "package": "npm run build && node scripts/package.mjs --win --x64 --publish never",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
     "ui": "node tests/ui.mjs"
   },
