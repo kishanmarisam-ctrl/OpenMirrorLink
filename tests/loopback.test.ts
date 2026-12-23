@@ -85,3 +85,75 @@ esac
     }
   },
 );
+
+test(
+  "creator preview uses one display socket without Android camera, audio or control",
+  {
+    skip: process.platform === "win32",
+    timeout: 15000,
+  },
+  async () => {
+    const tmp = await mkdtemp(join(tmpdir(), "mirrorlink-preview-"));
+    const sockets: Socket[] = [];
+    const frame = await readFile("tests/frame.h264");
+    const server = createServer((socket) => {
+      sockets.push(socket);
+      const header = Buffer.alloc(24);
+      header[0] = 128;
+      header.writeUInt32BE(320, 4);
+      header.writeUInt32BE(180, 8);
+      header[12] = 32;
+      header.writeUInt32BE(frame.length, 20);
+      socket.write(
+        Buffer.concat([Buffer.of(0), Buffer.from("h264"), header, frame]),
+      );
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const port = (server.address() as AddressInfo).port;
+    let session: Transport | undefined;
+    try {
+      await writeFile(
+        join(tmp, "adb.exe"),
+        `#!/bin/sh
+case "$3" in
+  forward) echo ${port} ;;
+  shell)
+    printf '%s\\n' "$@" > "$0.args"
+    exec sleep 12 ;;
+esac
+`,
+        { mode: 0o700 },
+      );
+      const statuses: string[] = [];
+      await new Promise<void>((resolve, reject) => {
+        session = new Android(tmp).open("phone", "creator", {
+          status: (mode) => statuses.push(mode),
+          reset() {},
+          restart: (reason) => reject(Error(reason)),
+          frame: (bytes) =>
+            bytes.equals(frame) ? resolve() : reject(Error("Unexpected frame")),
+        });
+      });
+      const args = (await readFile(join(tmp, "adb.exe.args"), "utf8"))
+        .trim()
+        .split("\n");
+      for (const opt of [
+        "video_source=display",
+        "audio=false",
+        "control=false",
+        "max_size=960",
+        "max_fps=24",
+        "video_bit_rate=2000000",
+      ])
+        assert.ok(args.includes(opt), opt);
+      assert.equal(statuses.at(-1), "Mirroring");
+      assert.equal(sockets.length, 1);
+    } finally {
+      session?.close();
+      sockets.forEach((s) => s.destroy());
+      server.close();
+      await rm(tmp, { recursive: true, force: true });
+    }
+  },
+);

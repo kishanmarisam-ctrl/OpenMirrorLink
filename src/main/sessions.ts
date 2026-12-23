@@ -32,7 +32,11 @@ export class Sessions {
     private video: (f: Frame) => void,
     private delay = 1200,
   ) {}
-  start(id: string, quality: Quality) {
+  async start(
+    id: string,
+    quality: Quality,
+    authorize?: () => Promise<boolean>,
+  ) {
     this.stop(id);
     const s: Session = {
       generation: 0,
@@ -42,6 +46,18 @@ export class Sessions {
       live: false,
     };
     this.items.set(id, s);
+    // Register before discovery so stop, reload or a newer start can retire it.
+    if (authorize) {
+      try {
+        const allowed = await authorize();
+        if (this.items.get(id) !== s) return;
+        if (!allowed) throw Error("Authorize the device first");
+      } catch (err) {
+        if (this.items.get(id) !== s) return;
+        this.stop(id);
+        throw err;
+      }
+    }
     this.run(id, s);
   }
   private run(id: string, s: Session) {
@@ -56,6 +72,10 @@ export class Sessions {
     const status: Sink["status"] = (mode, detail, pin) => {
       if (!current()) return;
       if (mode === "Disconnected" && s.live) reset();
+      if (s.quality === "creator" && mode !== "Disconnected") {
+        mode = "Mirroring";
+        detail = "View only · Record on the phone";
+      }
       s.mode = mode;
       this.state({ id, generation: s.generation, mode, detail, pin });
     };
@@ -97,6 +117,12 @@ export class Sessions {
     } catch {
       restart("Check installed components");
     }
+  }
+  inputGeneration(id: string) {
+    const s = this.items.get(id);
+    return s?.live && s.quality !== "creator" && s.mode !== "Disconnected"
+      ? s.generation
+      : undefined;
   }
   select(id: string) {
     if (this.active === id) return;

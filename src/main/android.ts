@@ -77,6 +77,7 @@ export class Android {
     return "Connected";
   }
   open(id: string, q: Quality, sink: Sink): Transport {
+    const monitor = q === "creator";
     let stopped = false,
       port = 0,
       child: ChildProcess | undefined,
@@ -109,7 +110,10 @@ export class Android {
       (data, key) => {
         if (key) {
           clearTimeout(timeout);
-          sink.status("Direct Control", "scrcpy · H.264");
+          sink.status(
+            monitor ? "Mirroring" : "Direct Control",
+            "scrcpy · H.264",
+          );
         }
         sink.frame(data, key);
       },
@@ -175,6 +179,7 @@ export class Android {
           "5.2",
           "scid=" + scid,
           "audio=false",
+          ...(monitor ? ["control=false", "video_source=display"] : []),
           "tunnel_forward=true",
           "send_device_meta=false",
           "clipboard_autosync=false",
@@ -193,8 +198,10 @@ export class Android {
         socket.destroy();
         return;
       }
-      control = createConnection(port, "127.0.0.1");
-      control.setNoDelay(true).on("error", fail).on("close", fail).resume();
+      if (!monitor) {
+        control = createConnection(port, "127.0.0.1");
+        control.setNoDelay(true).on("error", fail).on("close", fail).resume();
+      }
       socket
         .on("close", fail)
         .on("data", (chunk) => {

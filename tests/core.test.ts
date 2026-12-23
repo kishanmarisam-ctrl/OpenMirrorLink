@@ -179,7 +179,7 @@ test("simultaneous sessions isolate input, release on switch and reject old call
     1,
   );
   for (const id of ["a", "ios"]) {
-    s.start(id, "high");
+    await s.start(id, "high");
     open[id].status(id === "a" ? "Direct Control" : "Mirroring", "");
     open[id].frame(Buffer.of(0), true);
   }
@@ -216,3 +216,88 @@ test("simultaneous sessions isolate input, release on switch and reject old call
 });
 test("recognizes real Annex B SPS", () =>
   assert.match(avcCodec(readFileSync("tests/frame.h264")), /^avc1\.42/i));
+
+test("closing or replacing a panel cancels pending Android discovery", async () => {
+  const opened: string[] = [];
+  const sessions = new Sessions(
+    (id, quality) => {
+      opened.push(id + ":" + quality);
+      return { input() {}, close() {} };
+    },
+    () => {},
+    () => {},
+  );
+  const check = async () => true;
+  const closed = sessions.start("a", "balanced", check);
+  sessions.stop("a");
+  const replaced = sessions.start("b", "economy", check);
+  const replacement = sessions.start("b", "high");
+  const pending = sessions.start("c", "balanced", check);
+  sessions.close();
+
+  await Promise.all([closed, replaced, replacement, pending]);
+  await assert.rejects(
+    sessions.start("d", "high", async () => false),
+    /Authorize/,
+  );
+  assert.deepEqual(opened, ["b:high"]);
+});
+
+test("only a live AirPlay generation can accept a pending HID attachment", async () => {
+  let current!: Sink;
+  const sessions = new Sessions(
+    (_id, _q, sink) => {
+      current = sink;
+      return { input() {}, close() {} };
+    },
+    () => {},
+    () => {},
+  );
+  await sessions.start("ios", "balanced");
+  current.status("Mirroring", "");
+  assert.equal(sessions.inputGeneration("ios"), undefined);
+  current.frame(Buffer.of(1), true);
+  const generation = sessions.inputGeneration("ios");
+  assert.ok(generation);
+  current.status("Disconnected", "");
+  assert.equal(sessions.inputGeneration("ios"), undefined);
+  current.status("Mirroring", "");
+  current.frame(Buffer.of(2), true);
+  assert.notEqual(sessions.inputGeneration("ios"), generation);
+  sessions.close();
+  assert.equal(sessions.inputGeneration("ios"), undefined);
+});
+
+test("creator sessions keep both previews live while blocking Android and iOS input", async () => {
+  const feeds = new Map<string, Sink>();
+  const video: Frame[] = [],
+    states: Status[] = [],
+    input: Input[] = [];
+  const sessions = new Sessions(
+    (id, q, sink) => {
+      assert.equal(q, "creator");
+      feeds.set(id, sink);
+      return { input: (i) => input.push(i), close() {} };
+    },
+    (s) => states.push(s),
+    (f) => video.push(f),
+  );
+  for (const id of ["phone", "ios"]) {
+    await sessions.start(id, "creator");
+    const sink = feeds.get(id)!;
+    sink.status(id === "ios" ? "Pointer Control" : "Direct Control", "");
+    sink.frame(Buffer.of(1), true);
+    assert.equal(states.at(-1)?.mode, "Mirroring");
+    assert.equal(sessions.inputGeneration(id), undefined);
+    sessions.select(id);
+    sessions.input(id, video.at(-1)!.generation, { type: "down", x: 0, y: 0 });
+  }
+  feeds.get("phone")!.frame(Buffer.of(2), false);
+  feeds.get("ios")!.frame(Buffer.of(2), false);
+  assert.deepEqual(
+    video.map((f) => f.id),
+    ["phone", "ios", "phone", "ios"],
+  );
+  assert.ok(input.every((i) => i.type === "release"));
+  sessions.close();
+});

@@ -8,6 +8,7 @@ import {
 import { createRoot } from "react-dom/client";
 import {
   Camera,
+  Video,
   Circle,
   Square,
   Maximize,
@@ -43,7 +44,7 @@ import {
   type Bridge,
   keycodes,
 } from "../shared/model";
-import { Player, save, record } from "./video";
+import { Player, screenshot, record } from "./video";
 import "./app.css";
 const api = window.mirror;
 const ios = { id: "ios", name: "iPhone or iPad", state: "AirPlay" };
@@ -93,11 +94,12 @@ function Panel({
   quality,
 }: PanelProps) {
   const { id } = device,
-    isIOS = id === "ios";
+    isIOS = id === "ios",
+    monitor = quality === "creator";
   const panel = useRef<HTMLElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     gen = useRef(0),
-    crop = useRef(0),
+    playerRef = useRef<Player | null>(null),
     pointer = useRef<number | null>(null);
   const [status, setStatus] = useState<Status>({
     id,
@@ -106,6 +108,7 @@ function Panel({
     detail: "Connecting…",
   });
   const [stats, setStats] = useState(""),
+    [stalled, setStalled] = useState(false),
     [ready, setReady] = useState(false),
     [error, setError] = useState(""),
     [capturing, setCapturing] = useState(false),
@@ -120,20 +123,38 @@ function Panel({
     if (rec.current?.state === "recording") rec.current.stop();
   };
   const live = ready && status.mode !== "Disconnected" && !error;
-  const control = live && status.mode !== "Mirroring";
+  const control = live && !monitor && status.mode !== "Mirroring";
+  const connect = () => {
+    const start = api.start(id, quality);
+    choose();
+    return start;
+  };
   useEffect(() => {
+    let lastFrame = 0;
+    const watch = monitor
+      ? window.setInterval(() => {
+          setStalled(lastFrame > 0 && performance.now() - lastFrame > 3000);
+        }, 500)
+      : undefined;
     const player = new Player(
       canvas.current!,
       (fps, ms) => setStats(fps + " fps · " + ms + " ms"),
       setError,
-      () => setReady(true),
+      () => {
+        lastFrame = performance.now();
+        setReady(true);
+      },
     );
+    playerRef.current = player;
     const off = api.status((s) => {
       if (s.id !== id) return;
       if (gen.current !== s.generation || s.mode === "Disconnected") {
+        setError("");
         player.close();
         setReady(false);
         setStats("");
+        lastFrame = 0;
+        setStalled(false);
         stopRecord();
         pointer.current = null;
         const c = canvas.current!;
@@ -144,12 +165,18 @@ function Panel({
       setStatus(s);
     });
     const frames = api.frame((f) => {
-      if (f.id === id && f.generation === gen.current)
-        player.feed(f, crop.current);
+      if (f.id === id && f.generation === gen.current) player.feed(f);
+    });
+    // Subscribe before starting. The receiver can send its PIN immediately.
+    let mounted = true;
+    void api.start(id, quality).catch((err) => {
+      if (mounted) setStatus((s) => ({ ...s, detail: message(err) }));
     });
     const blur = () => release();
     window.addEventListener("blur", blur);
     return () => {
+      mounted = false;
+      clearInterval(watch);
       off();
       frames();
       player.close();
@@ -179,10 +206,6 @@ function Panel({
     else release();
     pointer.current = null;
   };
-  const screenshot = () =>
-    canvas.current?.toBlob((b) => {
-      if (b) void save(b, "png", notice);
-    });
   const toggleRecord = () => {
     if (capturing) {
       stopRecord();
@@ -213,7 +236,7 @@ function Panel({
           className="metrics"
           title="Frames per second and local receive-to-draw time"
         >
-          {stats}
+          {stalled ? "" : stats}
         </span>
         <Icon
           title="Full screen"
@@ -280,6 +303,11 @@ function Panel({
             }
           }}
         />
+        {live && stalled && (
+          <div className="stalled" role="status">
+            No new frames · Check the phone
+          </div>
+        )}
         {!live && (
           <div className="waiting">
             {isIOS ? <Airplay /> : <Smartphone />}
@@ -291,21 +319,14 @@ function Panel({
                 <b className="pin">{status.pin}</b>
               </>
             )}
-            <button
-              onClick={() =>
-                api
-                  .start(id, quality)
-                  .then(choose)
-                  .catch((e) => notice(message(e)))
-              }
-            >
+            <button onClick={() => connect().catch((e) => notice(message(e)))}>
               <RefreshCw /> Reconnect
             </button>
           </div>
         )}
       </div>
       <div className="tools">
-        {!isIOS ? (
+        {!isIOS && !monitor && (
           <>
             <Icon
               title="Back"
@@ -336,16 +357,19 @@ function Panel({
               <RotateCw />
             </Icon>
           </>
-        ) : (
+        )}
+        {isIOS && (
           <>
-            <Icon title="Bluetooth pointer" action={settings}>
-              <MousePointer2 />
-            </Icon>
+            {!monitor && (
+              <Icon title="Bluetooth pointer" action={settings}>
+                <MousePointer2 />
+              </Icon>
+            )}
             <Icon
               title="Crop portrait padding (9:19.5)"
               active={trim}
               action={() => {
-                crop.current = trim ? 0 : 9 / 19.5;
+                playerRef.current?.setCrop(trim ? 0 : 9 / 19.5);
                 setTrim(!trim);
                 release();
               }}
@@ -354,12 +378,22 @@ function Panel({
             </Icon>
           </>
         )}
-        <i />
-        <Icon title="Screenshot" disabled={!live} action={screenshot}>
+        {(isIOS || !monitor) && <i />}
+        <Icon
+          title="Screenshot"
+          disabled={!live}
+          action={() => screenshot(canvas.current!, notice)}
+        >
           <Camera />
         </Icon>
         <Icon
-          title={capturing ? "Stop recording" : "Record video"}
+          title={
+            capturing
+              ? "Stop recording"
+              : monitor
+                ? "Record silent preview on PC"
+                : "Record video"
+          }
           active={capturing}
           disabled={!live && !capturing}
           action={toggleRecord}
@@ -385,6 +419,7 @@ function App() {
     [active, setActive] = useState(""),
     [dialog, setDialog] = useState(-1),
     [diag, setDiag] = useState("Scanning for devices…"),
+    [creator, setCreator] = useState(false),
     [quality, setQuality] = useState<Quality>("balanced"),
     [toast, setToast] = useState(""),
     [split, setSplit] = useState(50);
@@ -433,20 +468,10 @@ function App() {
     setActive(id);
     api.select(id);
   }
-  async function add(d: Device) {
+  function add(d: Device) {
     setDialog(-1);
-    if (open.some((v) => v.id === d.id)) {
-      choose(d.id);
-      return;
-    }
     setOpen((old) => (old.some((v) => v.id === d.id) ? old : [...old, d]));
-    try {
-      await api.start(d.id, quality);
-      choose(d.id);
-    } catch (e) {
-      setOpen((a) => a.filter((v) => v.id !== d.id));
-      notice(message(e));
-    }
+    choose(d.id);
   }
   function remove(id: string) {
     void api.stop(id);
@@ -472,7 +497,7 @@ function App() {
     </div>
   );
   return (
-    <main className={light ? "light" : ""}>
+    <main className={(light ? "light " : "") + (creator ? "creator" : "")}>
       <header>
         <div className="brand">
           <div>
@@ -481,6 +506,22 @@ function App() {
           MirrorLink
         </div>
         <span className="spacer" />
+        <button
+          aria-pressed={creator}
+          className={creator ? "selected" : ""}
+          title={
+            open.length
+              ? "Disconnect all panels to change mode"
+              : "Monitor cameras while recording on the phones"
+          }
+          onClick={() => {
+            if (open.length)
+              notice("Disconnect all panels before changing Creator mode.");
+            else setCreator(!creator);
+          }}
+        >
+          <Video /> Creator mode
+        </button>
         <button className="primary" onClick={() => setDialog(0)}>
           <Plus /> Add device
         </button>
@@ -542,11 +583,19 @@ function App() {
               <MonitorSmartphone />
             </div>
             <h1>Connect your first device</h1>
-            <p>
-              Mirror a screen here, then add another device
-              <br />
-              to work side by side.
-            </p>
+            {creator ? (
+              <p>
+                Connect both phones, then record in each Camera app.
+                <br />
+                View only · up to 960 px at 24 fps · no microphone access
+              </p>
+            ) : (
+              <p>
+                Mirror a screen here, then add another device
+                <br />
+                to work side by side.
+              </p>
+            )}
             <div className="options">
               {[Usb, Wifi, Airplay].map((I, n) => (
                 <button key={n} onClick={() => setDialog(n)}>
@@ -605,7 +654,7 @@ function App() {
                       void document.exitFullscreen();
                     setDialog(3);
                   }}
-                  quality={quality}
+                  quality={creator ? "creator" : quality}
                 />
               </div>
             ))}
@@ -703,10 +752,12 @@ function App() {
                   networks, then choose MirrorLink in Control Center → Screen
                   Mirroring. Enter the code shown in the panel.
                 </p>
-                <p>
-                  For optional input, enable AssistiveTouch and open the pointer
-                  tool after connecting.
-                </p>
+                {!creator && (
+                  <p>
+                    For optional input, enable AssistiveTouch and open the
+                    pointer tool after connecting.
+                  </p>
+                )}
                 <button className="primary" onClick={() => add(ios)}>
                   <Airplay /> Start receiver
                 </button>
@@ -776,18 +827,31 @@ function App() {
             )}
             {dialog === 4 && (
               <>
-                <p>
-                  Applies to new and reconnected sessions. The sender and
-                  display determine actual frame rate.
-                </p>
-                <select
-                  value={quality}
-                  onChange={(e) => setQuality(e.target.value as Quality)}
-                >
-                  <option value="economy">Economy · 1024 px / 30 fps</option>
-                  <option value="balanced">Balanced · 1600 px / 45 fps</option>
-                  <option value="high">High · 1920 px / 60 fps</option>
-                </select>
+                {creator ? (
+                  <p>
+                    Creator mode requests a 960 px, 24 fps preview. Start and
+                    stop recording on each phone. Check that the preview still
+                    moves after recording starts. Some camera apps hide video
+                    during mirroring.
+                  </p>
+                ) : (
+                  <p>
+                    Applies to new and reconnected sessions. The sender and
+                    display determine actual frame rate.
+                  </p>
+                )}
+                {!creator && (
+                  <select
+                    value={quality}
+                    onChange={(e) => setQuality(e.target.value as Quality)}
+                  >
+                    <option value="economy">Economy · 1024 px / 30 fps</option>
+                    <option value="balanced">
+                      Balanced · 1600 px / 45 fps
+                    </option>
+                    <option value="high">High · 1920 px / 60 fps</option>
+                  </select>
+                )}
                 <p>
                   Panel timing measures local receipt to draw. Screenshots and
                   recordings go to MirrorLink in Pictures and Videos. Recordings

@@ -5,3 +5,8 @@
 - Built unsigned x64 installer and portable distributions. Verified PE structure, uninstaller, both nested archives, packaged UI match and checksums. Native Windows startup, physical devices and Bluetooth remain unverified. No stable release.
 - Public OpenMirrorLink repository created. The Windows workflow checks native startup and packaging before beta publication.
 - First Windows CI run passed checks and built the Android, HID and AirPlay dependencies. Fixed NSIS argument parsing by invoking its native compiler directly.
+
+## Creator mode
+- The [original beta workflow](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/actions/runs/51266760638) passed Windows packaging, startup and publication on commit `cacd09e`.
+- Added a view-only camera monitoring preset, stale preview warning, immediate AirPlay crop, capture close protection and cancellation of pending device starts.
+- The browser and loopback tests simulate senders. Physical concurrent camera recording, Bluetooth and input accuracy remain unverified. See [camera checks](docs/camera-checks.md) before claiming device support.
