@@ -110,6 +110,19 @@ try {
   await page.getByTitle("Screenshot").first().click();
   await page.waitForFunction(() => globalThis.captures.length === 1);
   assert.ok(await page.evaluate(() => globalThis.captures[0][1] > 100));
+  await page.getByTitle("Record video").first().click();
+  await first.evaluate(async (c) => {
+    const ctx = c.getContext("2d");
+    for (let i = 0; i < 12; i++) {
+      await new Promise((resolve) => globalThis.requestAnimationFrame(resolve));
+      ctx.fillRect(i * 4, 0, 4, 4);
+    }
+  });
+  await page.getByTitle("Stop recording").click();
+  await page.waitForFunction(() => globalThis.captures.length === 2);
+  const clip = await page.evaluate(() => globalThis.captures[1]);
+  assert.equal(clip[0], "webm");
+  assert.ok(clip[1] > 100);
   await page.getByTitle("Disconnect").last().click();
   assert.equal(await page.locator("canvas").count(), 1);
   await page.setViewportSize({ width: 800, height: 540 });
@@ -120,7 +133,7 @@ try {
   await page.getByText("Connect your first device").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, theme, settings, disconnect",
+    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, theme, settings, disconnect",
   );
 } finally {
   await browser.close();

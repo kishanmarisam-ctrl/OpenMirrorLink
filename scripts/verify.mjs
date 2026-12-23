@@ -62,7 +62,10 @@ for (const name of [
     assert.ok(sig > 0);
     const end = sig - 4 + data.readUInt32LE(sig + 20);
     assert.equal(end, data.length, "NSIS archive size");
-    assert.equal(
+    // NSIS portable.nsi sets CRCCheck off (flag 4). Test the inner archive separately.
+    const noCrc = Boolean(data.readUInt32LE(sig - 4) & 4);
+    if (noCrc) assert.equal(name, "MirrorLink-Portable.exe");
+    else assert.equal(
       crc32(data.subarray(512, end - 4)),
       data.readUInt32LE(end - 4),
       "NSIS CRC",

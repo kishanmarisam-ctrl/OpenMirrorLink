@@ -1,3 +1,4 @@
+publish: null
 appId: org.mirrorlink.desktop
 productName: MirrorLink
 directories:
@@ -24,10 +25,12 @@ toolsets:
   nsis: 1.2.1
   wine: 1.0.1
 win:
+  publish: null
   icon: build/icon.ico
   target: [nsis, portable]
   requestedExecutionLevel: asInvoker
 nsis:
+  differentialPackage: false
   artifactName: MirrorLink-Setup.exe
   oneClick: false
   perMachine: false

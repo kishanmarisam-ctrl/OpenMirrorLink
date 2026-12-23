@@ -46,3 +46,5 @@ for (const file of [
     ),
   );
 }
+
+await writeFile("vendor/empty.rc", "");

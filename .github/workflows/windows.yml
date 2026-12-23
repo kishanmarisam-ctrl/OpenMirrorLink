@@ -79,6 +79,10 @@ jobs:
           foreach ($name in 'Setup','Portable') {
             7z t "out/MirrorLink-$name.exe"
             if ($LASTEXITCODE -ne 0) { throw "Archive verification failed" }
+            7z e "out/MirrorLink-$name.exe" -r 'app-64.7z' "-o$env:RUNNER_TEMP/$name" -y
+            if ($LASTEXITCODE -ne 0) { throw "Payload missing" }
+            7z t "$env:RUNNER_TEMP/$name/app-64.7z"
+            if ($LASTEXITCODE -ne 0) { throw "Damaged app payload" }
           }
           $app = Resolve-Path out/win-unpacked
           & "$app/resources/vendor/android/adb.exe" version
