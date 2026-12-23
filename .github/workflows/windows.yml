@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
       - run: node scripts/android.mjs
       - run: dotnet publish native -c Release -o vendor/hid
       - uses: msys2/setup-msys2@v2
@@ -116,7 +116,7 @@ jobs:
         with:
           name: MirrorLink-Windows-x64
           path: out
-      - name: Publish tested beta and check downloads
+      - name: Publish Windows release and check downloads
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,7 +126,15 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
           (cd out && sha256sum -c SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "MirrorLink $GITHUB_REF_NAME · Windows beta" --notes-file RELEASE.md out/*
+          if [[ "$GITHUB_REF_NAME" == *-beta.* ]]; then
+            channel=--prerelease
+          else
+            channel=--latest
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "$channel" --title "MirrorLink $GITHUB_REF_NAME · Windows x64" --notes-file RELEASE.md out/*
+          if [[ "$channel" == --latest ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GITHUB_REF_NAME"
+          fi
           gh release download "$GITHUB_REF_NAME" --dir downloaded
           cmp out/SHA256SUMS.txt downloaded/SHA256SUMS.txt
           (cd downloaded && sha256sum -c SHA256SUMS.txt)

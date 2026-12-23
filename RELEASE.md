@@ -1,4 +1,6 @@
-## MirrorLink for Windows 11 x64
+## MirrorLink 1.0.0 for Windows 11 x64
+
+Mirror Android over USB or Wi-Fi and iPhone or iPad over AirPlay. This release includes side-by-side previews, Android controls, PNG screenshots, silent WebM recording and optional experimental Bluetooth input for iOS.
 
 **Creator mode** lets you monitor two Android phones or one Android phone and one iPhone side by side. Turn it on before connecting. Start and stop recording in each phone’s Camera app. The originals and their sound stay on the phones. The optional PC recording saves a silent WebM of the screen.
 
@@ -12,4 +14,4 @@ Choose **MirrorLink-Setup.exe** to install or **MirrorLink-Portable.exe** to run
 
 **MirrorLink-ESP32.bin** is optional firmware for a dedicated ESP32 DevKit. Creator mode does not need it.
 
-Automated tests use simulated phones. Physical camera compatibility and Bluetooth input accuracy remain unverified. Only one AirPlay sender is supported at a time. See the [setup guide](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/v0.1.0-beta.2/README.md) and [camera checks](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/v0.1.0-beta.2/docs/camera-checks.md).
+Automated tests use simulated phones. Physical camera compatibility and Bluetooth input accuracy remain unverified. Only one AirPlay sender is supported at a time. See the [setup guide](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/v1.0.0/README.md) and [camera checks](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/v1.0.0/docs/camera-checks.md).
