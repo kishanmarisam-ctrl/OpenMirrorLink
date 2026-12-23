@@ -13,5 +13,7 @@ sed -i '/^    open_connections--;$/a\    if (open_connections == 0) { puts("ML_D
 cmake -B build -G Ninja -DUSE_MDNS=1 -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "$@"
 cmake --build build --parallel 3
 cp build/uxplay.exe LICENSE ../airplay/
+cp source.tar.gz ../airplay/UxPlay-source.tar.gz
+pacman -Q | grep "^mingw-w64-ucrt-x86_64-" > ../airplay/packages.txt
 cd ../..
 python scripts/collect.py

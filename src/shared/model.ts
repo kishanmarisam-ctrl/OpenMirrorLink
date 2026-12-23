@@ -22,7 +22,7 @@ export function validInput(v:Input){
  if(!v||typeof v!=='object')return false
  switch(v.type){
  case 'rotate': case 'release':return true
- case 'key':return typeof v.key==='string'&&(Object.hasOwn(keycodes,v.key)||/^[^\u{0000}-\u{001f}\u{007f}]$/u.test(v.key))
+ case 'key':return typeof v.key==='string'&&(Object.hasOwn(keycodes,v.key)||(Array.from(v.key).length===1&&v.key.codePointAt(0)!>=32&&v.key!==String.fromCharCode(127)))
  case 'scroll':if(!Number.isFinite(v.wheel)||Math.abs(v.wheel!)>16)return false
  // falls through
  case 'down':case 'up':case 'move':return [v.x,v.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1)

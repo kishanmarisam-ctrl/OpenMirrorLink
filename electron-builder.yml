@@ -1,0 +1,38 @@
+appId: org.mirrorlink.desktop
+productName: MirrorLink
+directories:
+  output: out
+files:
+  - dist/**
+  - package.json
+  - LICENSE
+  - THIRD_PARTY.md
+asar: true
+asarUnpack:
+  - "**/*.node"
+npmRebuild: false
+extraResources:
+  - from: vendor
+    to: vendor
+    filter:
+      - android/**/*
+      - airplay/**/*
+      - hid/*.exe
+      - empty.rc
+      - notices/**/*
+toolsets:
+  nsis: 1.2.1
+  wine: 1.0.1
+win:
+  icon: build/icon.ico
+  target: [nsis, portable]
+  requestedExecutionLevel: asInvoker
+nsis:
+  artifactName: MirrorLink-Setup.exe
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createStartMenuShortcut: true
+  runAfterFinish: false
+portable:
+  artifactName: MirrorLink-Portable.exe

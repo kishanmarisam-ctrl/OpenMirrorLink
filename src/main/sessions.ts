@@ -20,7 +20,7 @@ export class Sessions{
  this.run(id,s)
  }
  private run(id:string,s:Session){
- const current=()=>this.items.get(id)===s && !s.timer
+ let retired=false;const current=()=>!retired&&this.items.get(id)===s && !s.timer
  const reset=()=>{if(!current())return
  s.transport?.input({type:'release'});s.generation=++this.seq;s.live=false}
  const status:Sink['status']=(mode,detail,pin)=>{
@@ -30,7 +30,7 @@ export class Sessions{
  const restart=(detail:string)=>{
  if(!current())return
  reset();status('Disconnected',detail+' · retrying')
- s.timer=setTimeout(()=>{s.timer=undefined;this.run(id,s)},Math.min(15000,this.delay*2**Math.min(4,s.tries++)))
+ retired=true;s.timer=setTimeout(()=>{s.timer=undefined;this.run(id,s)},Math.min(15000,this.delay*2**Math.min(4,s.tries++)))
  s.transport?.close();s.transport=undefined
  }
  reset();status('Disconnected','Connecting…')

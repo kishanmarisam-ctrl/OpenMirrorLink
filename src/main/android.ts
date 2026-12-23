@@ -8,7 +8,7 @@ import type {Sink,Transport} from './sessions'
 import {AndroidControl,ScrcpyStream} from './protocol'
 export function devices(output:string):Device[]{
  return output.split(/\r?\n/).flatMap(line=>{
- const m=/^([\w.:\-]{1,180})\s+(device|unauthorized|offline)\b/.exec(line)
+ const m=/^([\w.:-]{1,180})\s+(device|unauthorized|offline)\b/.exec(line)
  if(!m||m[1].startsWith('-'))return []
  return [{id:m[1],name:line.match(/\bmodel:(\S+)/)?.[1].replaceAll('_',' ')||'Android',state:m[2]}]
  })
@@ -30,7 +30,7 @@ export class Android {
  async wifi(addr:string,code?:string){
  if(typeof addr!=='string'||!localAddress(addr))throw Error('Use a private IPv4 address and port')
  if(code!==undefined){
- if(!/^\d{6}$/.test(code))throw Error('Enter six digits')
+ if(typeof code!=="string"||!/^\d{6}$/.test(code))throw Error('Enter six digits')
  if(!/successfully paired/i.test(await this.call(['pair',addr],code+'\n')))throw Error('Pairing failed')
  return 'Paired. Now use the debugging port.'
  }
