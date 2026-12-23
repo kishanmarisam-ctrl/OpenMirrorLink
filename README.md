@@ -1,6 +1,8 @@
-# MirrorLink
+# OpenMirrorLink
 
-Windows x64 desktop for local Android and iOS screen mirroring. **Experimental beta.** Automated tests use fixtures. Physical phones, Bluetooth pairing and input accuracy still need validation.
+OpenMirrorLink is the open-source home of MirrorLink, a Windows x64 app for mirroring Android and iOS screens side by side. It uses USB, local Wi-Fi and optional Bluetooth, with no cloud relay.
+
+**Experimental beta.** Automated tests use simulated devices. Physical phones, Bluetooth pairing and input accuracy still need validation.
 
 ![MirrorLink workspace captured by the UI integration test with simulated Android discovery](docs/workspace.png)
 
