@@ -1,49 +1,49 @@
 {
- "name": "mirrorlink-desktop",
- "productName": "MirrorLink",
- "version": "0.1.0-beta.1",
- "private": true,
- "description": "Local Android and iOS screen mirroring with device-specific input controls",
- "author": "MirrorLink contributors",
- "license": "GPL-3.0-or-later",
- "main": "dist/main.cjs",
- "type": "module",
- "scripts": {
-  "build": "node scripts/build.mjs",
-  "typecheck": "tsc --noEmit",
-  "lint": "eslint src tests scripts",
-  "test": "tsx --test tests/*.test.ts",
-  "start": "npm run build && electron .",
-  "package": "npm run build && electron-builder --win --x64 --publish never",
-  "check": "npm run typecheck && npm run lint && npm test && npm run build",
-  "ui": "node tests/ui.mjs"
- },
- "dependencies": {
-  "lucide-react": "1.95.0",
-  "react": "19.3.1",
-  "react-dom": "19.3.1",
-  "serialport": "13.0.0"
- },
- "devDependencies": {
-  "@eslint/js": "9.39.5",
-  "@playwright/test": "1.66.1",
-  "@types/node": "24.19.5",
-  "@types/react": "19.3.4",
-  "@types/react-dom": "19.3.0",
-  "electron": "45.8.2",
-  "electron-builder": "26.18.0",
-  "esbuild": "0.28.2",
-  "eslint": "9.39.5",
-  "prettier": "3.10.3",
-  "resedit": "3.1.1",
-  "tsx": "4.23.16",
-  "typescript": "5.9.3",
-  "typescript-eslint": "8.77.0"
- },
- "overrides": {
-  "plist": "^5.0.1",
-  "minimatch": "^11.0.8",
-  "tar": "^8.0.2",
-  "semver": "^7.8.6"
- }
+  "name": "mirrorlink-desktop",
+  "productName": "MirrorLink",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "Local Android and iOS screen mirroring with device-specific input controls",
+  "author": "MirrorLink contributors",
+  "license": "GPL-3.0-or-later",
+  "main": "dist/main.cjs",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests scripts",
+    "test": "tsx --test tests/*.test.ts",
+    "start": "npm run build && electron .",
+    "package": "npm run build && electron-builder --win --x64 --publish never",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "ui": "node tests/ui.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "1.95.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "serialport": "13.0.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "prettier": "3.10.3",
+    "resedit": "3.1.1",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0"
+  },
+  "overrides": {
+    "plist": "^5.0.1",
+    "minimatch": "^11.0.8",
+    "tar": "^8.0.2",
+    "semver": "^7.8.6"
+  }
 }

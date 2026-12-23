@@ -1,66 +1,127 @@
-import {chromium} from '@playwright/test'
-import {readFile} from 'node:fs/promises'
+import { chromium } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
-import {resolve} from 'node:path'
-import assert from 'node:assert/strict'
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,channel:process.env.CHROME_PATH?undefined:'chrome'})
-try{
- const page=await browser.newPage({viewport:{width:1220,height:760}})
- page.setDefaultTimeout(30000)
- const errors=[]
- page.on('pageerror',err=>errors.push(err.message))
- await page.addInitScript(bytes=>{
- const channels={status:new Set(),frame:new Set()}
- const on=(event,listener)=>{channels[event].add(listener);return ()=>channels[event].delete(listener)}
- const emit=(name,value)=>channels[name].forEach(cb=>cb(value))
- let generation=0
- const w=globalThis
- w.actions=[];w.captures=[]
- w.mirror={
- list:async()=>[{id:'test-android',state:'device',name:'Test phone'}],status:cb=>on('status',cb),frame:cb=>on('frame',cb),
- start:async id=>{const g=++generation
- setTimeout(()=>{
- emit('status',{id,generation:g,mode:id==='ios'?'Mirroring':'Direct Control',detail:'fixture'})
- emit('frame',{id,generation:g,time:Date.now(),bytes:new Uint8Array(bytes),key:true})},200)},
- stop:async()=>{},select:()=>{},input:(id,g,e)=>w.actions.push({id,g,...e}),
- save:(ext,b)=>{w.captures.push([ext,b.length]);return 'capture.'+ext}
- }
- },[...await readFile('tests/frame.h264')])
- await page.route('https://mirrorlink.test/**',route=>{
- const file=new URL(route.request().url()).pathname.slice(1)
- return ['index.html','app.css','app.js'].includes(file)?route.fulfill({path:resolve('dist',file)}):route.abort()
- })
- await page.goto('https://mirrorlink.test/index.html')
- await page.getByText('Connect your first device').waitFor()
- if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE})
- await page.getByTitle('Light theme').click()
- await page.getByTitle('Dark theme').click()
- await page.getByText('Test phone').click()
- const first=page.locator('canvas').first()
- await first.waitFor({state:'visible'})
- await page.getByText('AirPlay receiver').click()
- await page.getByText('Start receiver').click()
- const second=page.locator('canvas').nth(1)
- await second.waitFor({state:'visible'})
- assert.deepEqual(await page.locator('canvas').evaluateAll(elements=>elements.map(c=>[c.width,c.height,c.getContext('2d').getImageData(40,40,1,1).data[2]>190])),[[320,180,true],[320,180,true]])
- await first.click()
- await page.keyboard.press('a')
- await page.mouse.wheel(0,100)
- await second.click();await page.keyboard.press('b')
- const input=await page.evaluate(()=>globalThis.actions.filter(e=>e.type!=='release'))
- assert.deepEqual(input.map(i=>i.type),['down','up','key','scroll'])
- assert.ok(input.every(e=>e.id==='test-android'))
- await page.getByTitle('Screenshot').first().click()
- await page.waitForFunction(()=>globalThis.captures.length===1)
- assert.ok(await page.evaluate(()=>globalThis.captures[0][1]>100))
- await page.getByTitle('Disconnect').last().click()
- assert.equal(await page.locator('canvas').count(),1)
- await page.setViewportSize({width:800,height:540})
- await page.getByTitle('Stream settings').click()
- await page.getByRole('combobox').selectOption('high')
- await page.keyboard.press('Escape')
- await page.getByTitle('Disconnect').click()
- await page.getByText('Connect your first device').waitFor()
- assert.deepEqual(errors,[])
- console.log('PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, theme, settings, disconnect')
-}finally{await browser.close()}
+import { resolve } from "node:path";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH,
+  channel: process.env.CHROME_PATH ? undefined : "chrome",
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1220, height: 760 },
+  });
+  page.setDefaultTimeout(30000);
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  await page.addInitScript(
+    (bytes) => {
+      const channels = { status: new Set(), frame: new Set() };
+      const on = (event, listener) => {
+        channels[event].add(listener);
+        return () => channels[event].delete(listener);
+      };
+      const emit = (name, value) => channels[name].forEach((cb) => cb(value));
+      let generation = 0;
+      const w = globalThis;
+      w.actions = [];
+      w.captures = [];
+      w.mirror = {
+        list: async () => [
+          { id: "test-android", state: "device", name: "Test phone" },
+        ],
+        status: (cb) => on("status", cb),
+        frame: (cb) => on("frame", cb),
+        start: async (id) => {
+          const g = ++generation;
+          setTimeout(() => {
+            emit("status", {
+              id,
+              generation: g,
+              mode: id === "ios" ? "Mirroring" : "Direct Control",
+              detail: "fixture",
+            });
+            emit("frame", {
+              id,
+              generation: g,
+              time: Date.now(),
+              bytes: new Uint8Array(bytes),
+              key: true,
+            });
+          }, 200);
+        },
+        stop: async () => {},
+        select: () => {},
+        input: (id, g, e) => w.actions.push({ id, g, ...e }),
+        save: (ext, b) => {
+          w.captures.push([ext, b.length]);
+          return "capture." + ext;
+        },
+      };
+    },
+    [...(await readFile("tests/frame.h264"))],
+  );
+  await page.route("https://mirrorlink.test/**", (route) => {
+    const file = new URL(route.request().url()).pathname.slice(1);
+    return ["index.html", "app.css", "app.js"].includes(file)
+      ? route.fulfill({ path: resolve("dist", file) })
+      : route.abort();
+  });
+  await page.goto("https://mirrorlink.test/index.html");
+  await page.getByText("Connect your first device").waitFor();
+  if (process.env.CAPTURE) await page.screenshot({ path: process.env.CAPTURE });
+  await page.getByTitle("Light theme").click();
+  await page.getByTitle("Dark theme").click();
+  await page.getByText("Test phone").click();
+  const first = page.locator("canvas").first();
+  await first.waitFor({ state: "visible" });
+  await page.getByText("AirPlay receiver").click();
+  await page.getByText("Start receiver").click();
+  const second = page.locator("canvas").nth(1);
+  await second.waitFor({ state: "visible" });
+  assert.deepEqual(
+    await page
+      .locator("canvas")
+      .evaluateAll((elements) =>
+        elements.map((c) => [
+          c.width,
+          c.height,
+          c.getContext("2d").getImageData(40, 40, 1, 1).data[2] > 190,
+        ]),
+      ),
+    [
+      [320, 180, true],
+      [320, 180, true],
+    ],
+  );
+  await first.click();
+  await page.keyboard.press("a");
+  await page.mouse.wheel(0, 100);
+  await second.click();
+  await page.keyboard.press("b");
+  const input = await page.evaluate(() =>
+    globalThis.actions.filter((e) => e.type !== "release"),
+  );
+  assert.deepEqual(
+    input.map((i) => i.type),
+    ["down", "up", "key", "scroll"],
+  );
+  assert.ok(input.every((e) => e.id === "test-android"));
+  await page.getByTitle("Screenshot").first().click();
+  await page.waitForFunction(() => globalThis.captures.length === 1);
+  assert.ok(await page.evaluate(() => globalThis.captures[0][1] > 100));
+  await page.getByTitle("Disconnect").last().click();
+  assert.equal(await page.locator("canvas").count(), 1);
+  await page.setViewportSize({ width: 800, height: 540 });
+  await page.getByTitle("Stream settings").click();
+  await page.getByRole("combobox").selectOption("high");
+  await page.keyboard.press("Escape");
+  await page.getByTitle("Disconnect").click();
+  await page.getByText("Connect your first device").waitFor();
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, theme, settings, disconnect",
+  );
+} finally {
+  await browser.close();
+}

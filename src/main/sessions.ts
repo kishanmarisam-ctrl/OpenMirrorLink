@@ -1,55 +1,134 @@
-import {validInput,type Quality,type Status,type Frame,type Input} from '../shared/model'
+import {
+  validInput,
+  type Quality,
+  type Status,
+  type Frame,
+  type Input,
+} from "../shared/model";
 export type Sink = {
- frame:(bytes:Buffer,key:boolean)=>void
- status:(mode:Status['mode'],detail:string,pin?:string)=>void
- restart:(detail:string)=>void
- reset:()=>void
-}
-export type Transport={input:(i:Input)=>void,close:()=>void}
-export type Factory=(id:string,q:Quality,sink:Sink)=>Transport
-type Session={generation:number,transport?:Transport,quality:Quality,timer?:NodeJS.Timeout,tries:number,mode:Status['mode'],live:boolean}
-export class Sessions{
- private items=new Map<string,Session>()
- private active=''
- private seq=0
- constructor(private open:Factory,private state:(s:Status)=>void,private video:(f:Frame)=>void,private delay=1200){}
- start(id:string,quality:Quality){
- this.stop(id)
- const s:Session={generation:0,quality,tries:0,mode:'Disconnected',live:false}
- this.items.set(id,s)
- this.run(id,s)
- }
- private run(id:string,s:Session){
- let retired=false;const current=()=>!retired&&this.items.get(id)===s && !s.timer
- const reset=()=>{if(!current())return
- s.transport?.input({type:'release'});s.generation=++this.seq;s.live=false}
- const status:Sink['status']=(mode,detail,pin)=>{
- if(!current())return
- if(mode==='Disconnected'&&s.live)reset()
- s.mode=mode;this.state({id,generation:s.generation,mode,detail,pin})}
- const restart=(detail:string)=>{
- if(!current())return
- reset();status('Disconnected',detail+' · retrying')
- retired=true;s.timer=setTimeout(()=>{s.timer=undefined;this.run(id,s)},Math.min(15000,this.delay*2**Math.min(4,s.tries++)))
- s.transport?.close();s.transport=undefined
- }
- reset();status('Disconnected','Connecting…')
- try{s.transport=this.open(id,s.quality,{reset,status,restart,frame:(bytes,key)=>{
- if(!current()||(!s.live&&!key))return
- s.live=true;s.tries=0
- this.video({id,generation:s.generation,bytes,key,time:Date.now()})}})}catch{restart('Check installed components')}
- }
- select(id:string){if(this.active===id)return;this.release();this.active=this.items.has(id)?id:''}
- release(){this.items.get(this.active)?.transport?.input({type:'release'})}
- input(id:string,generation:number,event:Input){
- const s=this.items.get(id)
- if(!s||this.active!==id||s.generation!==generation||!s.live||s.timer||!validInput(event)||!['Direct Control','Pointer Control'].includes(s.mode))return
- s.transport?.input(event)
- }
- stop(id:string){
- const s=this.items.get(id);if(!s)return
- if(this.active===id)this.select('')
- this.items.delete(id);clearTimeout(s.timer);s.transport?.close()
- }
- close(){for(const id of this.items.keys())this.stop(id)}
+  frame: (bytes: Buffer, key: boolean) => void;
+  status: (mode: Status["mode"], detail: string, pin?: string) => void;
+  restart: (detail: string) => void;
+  reset: () => void;
+};
+export type Transport = { input: (i: Input) => void; close: () => void };
+export type Factory = (id: string, q: Quality, sink: Sink) => Transport;
+type Session = {
+  generation: number;
+  transport?: Transport;
+  quality: Quality;
+  timer?: NodeJS.Timeout;
+  tries: number;
+  mode: Status["mode"];
+  live: boolean;
+};
+export class Sessions {
+  private items = new Map<string, Session>();
+  private active = "";
+  private seq = 0;
+  constructor(
+    private open: Factory,
+    private state: (s: Status) => void,
+    private video: (f: Frame) => void,
+    private delay = 1200,
+  ) {}
+  start(id: string, quality: Quality) {
+    this.stop(id);
+    const s: Session = {
+      generation: 0,
+      quality,
+      tries: 0,
+      mode: "Disconnected",
+      live: false,
+    };
+    this.items.set(id, s);
+    this.run(id, s);
+  }
+  private run(id: string, s: Session) {
+    let retired = false;
+    const current = () => !retired && this.items.get(id) === s && !s.timer;
+    const reset = () => {
+      if (!current()) return;
+      s.transport?.input({ type: "release" });
+      s.generation = ++this.seq;
+      s.live = false;
+    };
+    const status: Sink["status"] = (mode, detail, pin) => {
+      if (!current()) return;
+      if (mode === "Disconnected" && s.live) reset();
+      s.mode = mode;
+      this.state({ id, generation: s.generation, mode, detail, pin });
+    };
+    const restart = (detail: string) => {
+      if (!current()) return;
+      reset();
+      status("Disconnected", detail + " · retrying");
+      retired = true;
+      s.timer = setTimeout(
+        () => {
+          s.timer = undefined;
+          this.run(id, s);
+        },
+        Math.min(15000, this.delay * 2 ** Math.min(4, s.tries++)),
+      );
+      s.transport?.close();
+      s.transport = undefined;
+    };
+    reset();
+    status("Disconnected", "Connecting…");
+    try {
+      s.transport = this.open(id, s.quality, {
+        reset,
+        status,
+        restart,
+        frame: (bytes, key) => {
+          if (!current() || (!s.live && !key)) return;
+          s.live = true;
+          s.tries = 0;
+          this.video({
+            id,
+            generation: s.generation,
+            bytes,
+            key,
+            time: Date.now(),
+          });
+        },
+      });
+    } catch {
+      restart("Check installed components");
+    }
+  }
+  select(id: string) {
+    if (this.active === id) return;
+    this.release();
+    this.active = this.items.has(id) ? id : "";
+  }
+  release() {
+    this.items.get(this.active)?.transport?.input({ type: "release" });
+  }
+  input(id: string, generation: number, event: Input) {
+    const s = this.items.get(id);
+    if (
+      !s ||
+      this.active !== id ||
+      s.generation !== generation ||
+      !s.live ||
+      s.timer ||
+      !validInput(event) ||
+      !["Direct Control", "Pointer Control"].includes(s.mode)
+    )
+      return;
+    s.transport?.input(event);
+  }
+  stop(id: string) {
+    const s = this.items.get(id);
+    if (!s) return;
+    if (this.active === id) this.select("");
+    this.items.delete(id);
+    clearTimeout(s.timer);
+    s.transport?.close();
+  }
+  close() {
+    for (const id of this.items.keys()) this.stop(id);
+  }
 }
