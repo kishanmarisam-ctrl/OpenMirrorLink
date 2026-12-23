@@ -8,7 +8,7 @@ OpenMirrorLink is the open-source home of MirrorLink, a Windows x64 app for mirr
 
 ## Monitor a two-phone shoot
 
-**Creator mode** is available in this source build. The [original Windows beta](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v0.1.0-beta.1) predates this feature.
+**Creator mode** is included in [Windows x64 beta 2](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v0.1.0-beta.2). Choose the installer or the portable EXE and verify the checksum before running it.
 
 1. With all panels closed, select **Creator mode** in the header. Connect two Android phones, or one Android phone and one iPhone. Use USB for Android when possible. The receiver accepts one AirPlay sender at a time.
 2. Open Camera on each phone. Frame both shots using the side-by-side previews. Start video recording **on each phone**. Check both recording timers and wave a hand in front of each lens. A missing frame warning means MirrorLink has received no new decoded picture for about three seconds. It cannot detect a black preview or verify that a phone is recording.

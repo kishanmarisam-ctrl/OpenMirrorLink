@@ -1,7 +1,15 @@
-MirrorLink for Windows x64 · experimental beta
+## MirrorLink for Windows 11 x64
 
-Verify SHA256SUMS.txt, then run MirrorLink-Setup.exe or MirrorLink-Portable.exe. These unsigned executables may trigger SmartScreen. The optional merged ESP32 image is for a dedicated ESP32 DevKit and flashes at 0x0.
+**Creator mode** lets you monitor two Android phones or one Android phone and one iPhone side by side. Turn it on before connecting. Start and stop recording in each phone’s Camera app. The originals and their sound stay on the phones. The optional PC recording saves a silent WebM of the screen.
 
-Includes side-by-side Android and AirPlay screens, Android input, experimental iOS Bluetooth pointer and keyboard, PNG and WebM capture. Automated checks cover protocol parsing, session isolation, simulated dual-stream decoding and package integrity.
+- Requests a lower-load display preview at 960 px and 24 fps, with remote input disabled.
+- Warns if a preview stops updating. Test both cameras before a shoot. Some devices hide previews or limit simultaneous video encoding.
+- Fixes AirPlay cropping, prevents disconnected sessions from starting late and keeps the window open during capture saves.
 
-Physical device compatibility and iOS pointer accuracy are unverified. Pair only the intended phone. Relative pointers may drift. AirPlay can require manual re-selection. No audio or protected video. See README for setup and limitations.
+## Downloads
+
+Choose **MirrorLink-Setup.exe** to install or **MirrorLink-Portable.exe** to run without installing. Both builds are unsigned and Windows SmartScreen may warn. Compare the output of `Get-FileHash .\MirrorLink-Setup.exe` or `Get-FileHash .\MirrorLink-Portable.exe` with **SHA256SUMS.txt**.
+
+**MirrorLink-ESP32.bin** is optional firmware for a dedicated ESP32 DevKit. Creator mode does not need it.
+
+Automated tests use simulated phones. Physical camera compatibility and Bluetooth input accuracy remain unverified. Only one AirPlay sender is supported at a time. See the [setup guide](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/v0.1.0-beta.2/README.md) and [camera checks](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/v0.1.0-beta.2/docs/camera-checks.md).
