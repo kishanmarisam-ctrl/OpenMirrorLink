@@ -10,3 +10,6 @@
 - The [original beta workflow](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/actions/runs/51266760638) passed Windows packaging, startup and publication on commit `cacd09e`.
 - Added a view-only camera monitoring preset, stale preview warning, immediate AirPlay crop, capture close protection and cancellation of pending device starts.
 - The browser and loopback tests simulate senders. Physical concurrent camera recording, Bluetooth and input accuracy remain unverified. See [camera checks](docs/camera-checks.md) before claiming device support.
+
+## Microsoft Store preparation
+- Reviewed local device data flows, published policy and support sources, and added fixed browser links in Stream settings. See the [Partner Center guide](docs/microsoft-store.md) for listing assets and the outstanding Windows signing and device checks.

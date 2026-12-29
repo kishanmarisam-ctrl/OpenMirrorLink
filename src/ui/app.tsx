@@ -34,7 +34,9 @@ import {
   ChevronRight,
   ShieldCheck,
   GripVertical,
+  ExternalLink,
 } from "lucide-react";
+import { resources } from "../shared/resources";
 import {
   mapPoint,
   type Device,
@@ -858,6 +860,30 @@ function App() {
                   stop at about 240 MB.
                 </p>
                 <p>{diag}</p>
+                <nav className="resources" aria-label="MirrorLink resources">
+                  {(["privacy", "support"] as const).map((id) => (
+                    <a
+                      key={id}
+                      href={resources[id].url}
+                      rel="noopener noreferrer"
+                      title="Open in default browser"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        setResult("");
+                        void api
+                          .openResource(id)
+                          .catch(() =>
+                            setResult(
+                              "Could not open the default browser. Visit the OpenMirrorLink README on GitHub for these links.",
+                            ),
+                          );
+                      }}
+                    >
+                      {resources[id].label}{" "}
+                      <ExternalLink size={14} aria-hidden="true" />
+                    </a>
+                  ))}
+                </nav>
               </>
             )}
             {result && <p role="status">{result}</p>}

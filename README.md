@@ -1,5 +1,7 @@
 # OpenMirrorLink
 
+**[Privacy Policy](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/main/PRIVACY.md)** · **[Support](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/main/SUPPORT.md)** · [Microsoft Store publishing guide](docs/microsoft-store.md)
+
 OpenMirrorLink is the open-source home of MirrorLink, a Windows x64 app for mirroring Android and iOS screens side by side. It uses USB, local Wi-Fi and optional Bluetooth, with no cloud relay.
 
 **[Download MirrorLink 1.0.0 for Windows x64](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v1.0.0)** · [Installer](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.0.0/MirrorLink-Setup.exe) · [Portable EXE](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.0.0/MirrorLink-Portable.exe) · [SHA-256 checksums](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.0.0/SHA256SUMS.txt)

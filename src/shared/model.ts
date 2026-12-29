@@ -1,3 +1,5 @@
+import type { Resource } from "./resources";
+
 export type Mode =
   "Disconnected" | "Mirroring" | "Pointer Control" | "Direct Control";
 export type Quality = keyof typeof presets;
@@ -44,6 +46,7 @@ export type Input =
 export type Calibration = { x: number; y: number };
 export type Bridge = { id: string; label: string };
 export type API = {
+  openResource(id: Resource): Promise<void>;
   list(): Promise<Device[]>;
   connect(address: string, code?: string): Promise<string>;
   start(id: string, q: Quality): Promise<void>;

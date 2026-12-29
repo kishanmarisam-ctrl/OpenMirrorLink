@@ -3,6 +3,7 @@ import {
   BrowserWindow,
   ipcMain,
   session,
+  shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
 } from "electron";
@@ -16,6 +17,7 @@ import { Hid } from "./hid";
 import { airplay } from "./airplay";
 import { Sessions } from "./sessions";
 import { presets, type Quality, type Calibration } from "../shared/model";
+import { resourceUrl } from "../shared/resources";
 const dir = join(
   app.isPackaged ? process.resourcesPath : app.getAppPath(),
   "vendor",
@@ -90,6 +92,9 @@ else
           if (!valid(e)) throw Error("Unknown sender");
           return fn(...(args as T));
         });
+      handle("open-resource", (id: unknown) =>
+        shell.openExternal(resourceUrl(id)),
+      );
       handle("list", () => android.list());
       handle("connect", (addr: string, code?: string) =>
         android.wifi(addr, code),

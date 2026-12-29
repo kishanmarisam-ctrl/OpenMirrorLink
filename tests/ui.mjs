@@ -24,10 +24,15 @@ try {
       const emit = (name, value) => channels[name].forEach((cb) => cb(value));
       let generation = 0;
       const w = globalThis;
+      w.opened = [];
       w.actions = [];
       w.captures = [];
       w.feeds = new Map();
       w.mirror = {
+        openResource: async (id) => {
+          if (w.failOpen) throw Error("No browser");
+          w.opened.push(id);
+        },
         list: async () => [
           { id: "test-android", state: "device", name: "Test phone" },
         ],
@@ -164,12 +169,38 @@ try {
   assert.equal(await page.locator("canvas").count(), 1);
   await page.setViewportSize({ width: 800, height: 540 });
   await page.getByTitle("Stream settings").click();
+  const privacy = page.getByRole("link", { name: "Privacy Policy" });
+  const support = page.getByRole("link", { name: "Support" });
+  const workspace = page.url();
+  const docs =
+    "https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/main/";
+  assert.deepEqual(await page.evaluate(() => globalThis.opened), []);
+  assert.equal(await privacy.getAttribute("href"), docs + "PRIVACY.md");
+  assert.equal(await support.getAttribute("href"), docs + "SUPPORT.md");
+  await privacy.click();
+  await support.focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await page.evaluate(() => globalThis.opened), [
+    "privacy",
+    "support",
+  ]);
+  assert.equal(page.url(), workspace);
+  assert.equal(page.context().pages().length, 1);
   await page.getByRole("combobox").selectOption("high");
   await page.keyboard.press("Escape");
   await page.getByTitle("Disconnect", { exact: true }).click();
   await page.getByText("Connect your first device").waitFor();
   const creator = page.getByRole("button", { name: "Creator mode" });
   await creator.click();
+  await page.getByTitle("Stream settings").click();
+  await privacy.waitFor({ state: "visible" });
+  await page.evaluate(() => {
+    globalThis.failOpen = true;
+  });
+  await support.click();
+  await page.getByText(/Could not open the default browser/).waitFor();
+  assert.equal(page.url(), workspace);
+  await page.keyboard.press("Escape");
   await page.getByText("Test phone").click();
   await first.waitFor({ state: "visible" });
   await page.getByText("AirPlay receiver").click();
@@ -219,7 +250,7 @@ try {
   assert.equal(await creator.getAttribute("aria-pressed"), "false");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, dual creator previews, stalled feed recovery, theme, settings, disconnect",
+    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, dual creator previews, stalled feed recovery, theme, settings, privacy and support links, disconnect",
   );
 } finally {
   await browser.close();

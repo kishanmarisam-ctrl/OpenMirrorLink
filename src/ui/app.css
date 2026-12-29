@@ -429,6 +429,24 @@ nav button {
   flex: 1;
   font-size: 13px;
 }
+.resources {
+  flex-wrap: wrap;
+  gap: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.resources a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 0;
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.resources a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
 input,
 select {
   width: 100%;
