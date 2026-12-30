@@ -15,7 +15,7 @@ The Windows application is called **MirrorLink**. Its open-source project is [Op
 
 ## Android Screen Cast without debugging
 
-Use the [Screen Cast beta](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v1.1.0-beta.1). Stable v1.0.0 predates this option.
+Use [MirrorLink 1.1.0](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v1.1.0) or later. If you only see USB and wireless debugging options, check that you launched the updated app.
 
 1. Turn on Wi-Fi on both devices. Select **Screen Cast → Open Wireless Display**. If the Windows app is missing, open **Optional features**, add **Wireless Display**, then launch it from Start or **Settings → System → Projecting to this PC**.
 2. On Samsung, swipe down twice and select **Smart View**. On iQOO, search Settings for **Smart Mirroring**, **Screen mirroring** or **Cast**. Names and support depend on the model and OS version.

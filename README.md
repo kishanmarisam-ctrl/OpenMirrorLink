@@ -4,9 +4,7 @@
 
 OpenMirrorLink is the open-source home of MirrorLink, a Windows x64 app for mirroring Android and iOS screens side by side. It uses USB, local Wi-Fi and optional Bluetooth, with no cloud relay.
 
-**[Screen Cast beta 1.1.0-beta.1 for Windows x64](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v1.1.0-beta.1)** · [Beta installer](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.1.0-beta.1/MirrorLink-Setup.exe) · [Beta portable EXE](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.1.0-beta.1/MirrorLink-Portable.exe) · [Beta checksums](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.1.0-beta.1/SHA256SUMS.txt)
-
-**[Stable 1.0.0 for Windows x64 (without Screen Cast)](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v1.0.0)** · [Installer](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.0.0/MirrorLink-Setup.exe) · [Portable EXE](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.0.0/MirrorLink-Portable.exe) · [SHA-256 checksums](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.0.0/SHA256SUMS.txt)
+**[Download MirrorLink 1.1.0 for Windows 11 x64](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/tag/v1.1.0)** · [Installer](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.1.0/MirrorLink-Setup.exe) · [Portable EXE](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.1.0/MirrorLink-Portable.exe) · [SHA-256 checksums](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/releases/download/v1.1.0/SHA256SUMS.txt)
 
 Automated tests use simulated devices. Physical Miracast connections, camera recording, Bluetooth pairing and input accuracy still need validation.
 
@@ -14,7 +12,7 @@ Automated tests use simulated devices. Physical Miracast connections, camera rec
 
 ## Mirror Android without debugging
 
-1. Use the Screen Cast beta. Turn on Wi-Fi on both devices. Choose **Screen Cast → Open Wireless Display**. If necessary, add **Wireless Display** under Windows Optional features. You can also launch it from Start.
+1. Turn on Wi-Fi on both devices. Choose **Screen Cast → Open Wireless Display**. If necessary, add **Wireless Display** under Windows Optional features. You can also launch it from Start.
 2. On Samsung, swipe down twice and tap **Smart View**. On iQOO, search Settings for **Smart Mirroring**, **Screen mirroring** or **Cast**. Select the PC name shown in Wireless Display and confirm the connection.
 3. Watch in Windows or return to MirrorLink and click **Show in MirrorLink**. This previews only the receiver window. Leave it open and unminimized. End casting on the phone, even if you close the preview.
 

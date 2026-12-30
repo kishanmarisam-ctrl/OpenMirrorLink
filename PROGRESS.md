@@ -1,4 +1,6 @@
-# MirrorLink 1.0.0
+# MirrorLink progress
+
+## 1.0.0
 - Implemented the unified UI, Android scrcpy 5.2, UxPlay RTP, Windows BLE HID and ESP32 bridge.
 - TypeScript, lint, 14 automated tests on Linux, dual-stream browser integration with recording, Linux Electron startup, Actionlint and npm audit passed. No reported npm vulnerabilities.
 - Cross-built UxPlay, Windows HID helper and ESP32 firmware. Wine initialized the receiver but failed on x86 ADB. Linux packaging recovered using Electron Builder's uninstaller reader and disabling automatic updater metadata.
@@ -17,3 +19,6 @@
 ## Android Screen Cast · 1.1.0-beta.1
 - Made Miracast the first Android flow. Windows handles the wireless connection. An optional view-only panel captures the verified receiver window. ADB control is still available.
 - Tested simulated preview rotation, reconnect, input isolation and one-use capture permissions. Added packaged Windows receiver lookup to CI. Physical Samsung Smart View and iQOO Smart Mirroring remain unverified.
+
+## 1.1.0
+- Promote the [Windows-tested Screen Cast build](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/actions/runs/52748398100) with updated version metadata and stable download links. The application code and dependencies are unchanged. Hardware verification and signing remain outstanding.
