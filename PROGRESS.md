@@ -13,3 +13,7 @@
 
 ## Microsoft Store preparation
 - Reviewed local device data flows, published policy and support sources, and added fixed browser links in Stream settings. See the [Partner Center guide](docs/microsoft-store.md) for listing assets and the outstanding Windows signing and device checks.
+
+## Android Screen Cast · 1.1.0-beta.1
+- Made Miracast the first Android flow. Windows handles the wireless connection. An optional view-only panel captures the verified receiver window. ADB control is still available.
+- Tested simulated preview rotation, reconnect, input isolation and one-use capture permissions. Added packaged Windows receiver lookup to CI. Physical Samsung Smart View and iQOO Smart Mirroring remain unverified.
