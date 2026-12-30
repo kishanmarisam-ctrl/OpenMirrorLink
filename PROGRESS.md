@@ -22,3 +22,7 @@
 
 ## 1.1.0
 - Promote the [Windows-tested Screen Cast build](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/actions/runs/52748398100) with updated version metadata and stable download links. The application code and dependencies are unchanged. Hardware verification and signing remain outstanding.
+
+## 1.2.0
+- Replaced external casting and window capture with a Windows Miracast frame server. Added a headless UxPlay pipe, LAN selection, read-only firewall diagnostics, startup checks and bounded recovery.
+- Added independent rotation, Fit, Fill and optional rotated recordings. Local loopbacks, decoder and UI tests passed. The Windows UxPlay binary under Wine registered and answered information and PIN-start requests. No customer crash reports or physical phones were available.

@@ -1,13 +1,11 @@
-## MirrorLink 1.1.0 for Windows 11 x64
+## MirrorLink 1.2.0 for Windows 11 x64
 
-**Android Screen Cast** is now the first connection option. On compatible phones it mirrors without developer options, USB debugging or wireless debugging.
+Mirror Android and iOS screens side by side in one workspace. Each panel now has independent rotation, Fit, Fill and fullscreen. Screenshots and recordings keep the original orientation by default. Choose **Record with preview rotation** before recording to save a rotated clip.
 
-1. Turn on Wi-Fi on both devices. Select **Screen Cast → Open Wireless Display**. If needed, add **Wireless Display** under Windows Optional features and launch it from Start.
-2. On **Samsung**, swipe down twice and tap **Smart View**. On **iQOO**, search Settings for **Smart Mirroring**, **Screen mirroring** or **Cast**. Select the PC name shown in Wireless Display and approve the connection.
-3. Watch in Wireless Display or keep that window open and select **Show in MirrorLink** for a view-only panel. To stop casting, disconnect on the phone. Closing the preview only stops the PC capture.
+- **Samsung and iQOO** — Choose **Screen Cast → Start Screen Cast**, select the PC in Smart View or Smart Mirroring and approve the sender. This view-only mode needs Miracast support on both devices. It no longer opens a separate player. Google Cast alone is incompatible.
+- **Android control** — Use an authorized USB or Wi-Fi debugging connection. Mouse input follows the preview rotation and crop.
+- **iPhone and iPad** — Start the AirPlay receiver on your private LAN. Choose **Control Center → Screen Mirroring → MirrorLink** and enter the panel PIN. If needed, check the selected adapter, private firewall access for uxplay.exe and **Stream settings → Receiver diagnostics**. Retry restarts the receiver.
 
-Both devices need Miracast support. Google Cast-only devices are incompatible. Protected content or minimized windows may show a blank preview. For mouse and keyboard control choose **Android USB** or its **Advanced · ADB over Wi-Fi** option. AirPlay, Creator mode and local screenshots and recordings remain available. Stream settings now links to the privacy policy and support page.
+Download **MirrorLink-Setup.exe** or **MirrorLink-Portable.exe**. Compare the PowerShell output of `Get-FileHash .\MirrorLink-Setup.exe` or the portable equivalent with **SHA256SUMS.txt**. These builds are unsigned and SmartScreen may warn. ESP32 firmware is optional for experimental Bluetooth input.
 
-**Download** the installer (MirrorLink-Setup.exe) or standalone version (MirrorLink-Portable.exe). These builds are unsigned and Windows SmartScreen may warn. Compare the SHA-256 from PowerShell `Get-FileHash .\MirrorLink-Setup.exe` or `Get-FileHash .\MirrorLink-Portable.exe` with SHA256SUMS.txt. The ESP32 firmware is optional and supports experimental iOS input.
-
-Automated tests cover simulated receiver video, resizing, preview cleanup and input isolation. The Windows workflow checks packaging, native window lookup and startup. Physical Samsung, iQOO and Bluetooth connections have not been verified. See [Support](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/main/SUPPORT.md) for help.
+Automated checks cover simulated phone video and control, rotation, recording, recovery, local UxPlay information and PIN requests, Windows packaging and app startup. Physical device sessions, wireless driver compatibility, Bluetooth and camera recording remain unverified. Protected video may be black. Recordings are silent. [Setup and troubleshooting](https://github.com/kishanmarisam-ctrl/OpenMirrorLink/blob/main/SUPPORT.md)
