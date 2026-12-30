@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync, statSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import assert from "node:assert/strict";
@@ -41,6 +42,25 @@ for (const f of [
 assert.ok(existsSync(join(vendor, "empty.rc")));
 for (const name of ["rtp", "udp", "videoparsersbad", "app", "coreelements"])
   exe(join(vendor, "airplay/plugins", "libgst" + name + ".dll"), true);
+if (process.platform === "win32") {
+  // Exercise the packaged Win32 lookup without launching a receiver or
+  // capturing a screen on the runner. No receiver is a valid result.
+  const lookup = spawnSync(
+    join(vendor, "hid/MirrorLinkHid.exe"),
+    ["cast-window"],
+    {
+      timeout: 20000,
+      encoding: "utf8",
+      windowsHide: true,
+    },
+  );
+  assert.ok(
+    lookup.status === 3 ||
+      (lookup.status === 0 && /^[1-9]\d*$/.test(lookup.stdout.trim())),
+    "Wireless Display lookup failed: " +
+      (lookup.error?.message || lookup.status),
+  );
+}
 const hashes = [];
 for (const name of [
   "MirrorLink-Setup.exe",
@@ -65,11 +85,12 @@ for (const name of [
     // NSIS portable.nsi sets CRCCheck off (flag 4). Test the inner archive separately.
     const noCrc = Boolean(data.readUInt32LE(sig - 4) & 4);
     if (noCrc) assert.equal(name, "MirrorLink-Portable.exe");
-    else assert.equal(
-      crc32(data.subarray(512, end - 4)),
-      data.readUInt32LE(end - 4),
-      "NSIS CRC",
-    );
+    else
+      assert.equal(
+        crc32(data.subarray(512, end - 4)),
+        data.readUInt32LE(end - 4),
+        "NSIS CRC",
+      );
   }
   hashes.push(createHash("sha256").update(data).digest("hex") + "  " + name);
 }

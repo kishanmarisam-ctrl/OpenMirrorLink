@@ -45,7 +45,9 @@ export type Input =
   | { type: "rotate" | "release" };
 export type Calibration = { x: number; y: number };
 export type Bridge = { id: string; label: string };
+export type CastAction = "launch" | "features" | "projection" | "preview";
 export type API = {
+  cast(action: CastAction): Promise<void>;
   openResource(id: Resource): Promise<void>;
   list(): Promise<Device[]>;
   connect(address: string, code?: string): Promise<string>;

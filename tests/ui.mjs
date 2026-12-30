@@ -28,7 +28,32 @@ try {
       w.actions = [];
       w.captures = [];
       w.feeds = new Map();
+      w.castCalls = [];
+      w.castBlocked = true;
+      w.castVideo = globalThis.document.createElement("canvas");
+      w.castVideo.width = 256;
+      w.castVideo.height = 144;
+      globalThis.navigator.mediaDevices.getDisplayMedia = async (options) => {
+        w.castOptions = options;
+        const stream = w.castVideo.captureStream(25);
+        w.castTrack = stream.getVideoTracks()[0];
+        const timer = globalThis.setInterval(() => {
+          if (stream.getVideoTracks()[0].readyState === "ended") {
+            globalThis.clearInterval(timer);
+            return;
+          }
+          const ctx = w.castVideo.getContext("2d");
+          ctx.fillStyle = "#00dd55";
+          ctx.fillRect(0, 0, w.castVideo.width, w.castVideo.height);
+        }, 40);
+        return stream;
+      };
       w.mirror = {
+        cast: async (action) => {
+          w.castCalls.push(action);
+          if (w.castBlocked && (action === "launch" || action === "preview"))
+            throw Error("Missing receiver");
+        },
         openResource: async (id) => {
           if (w.failOpen) throw Error("No browser");
           w.opened.push(id);
@@ -248,9 +273,79 @@ try {
   await page.getByTitle("Disconnect", { exact: true }).click();
   await creator.click();
   assert.equal(await creator.getAttribute("aria-pressed"), "false");
+  // Use a real MediaStream from a synthetic receiver window. No ADB setup.
+  await page.getByRole("button", { name: "Add device" }).click();
+  const wizard = page.getByRole("dialog");
+  await wizard.getByText("Smart View", { exact: true }).waitFor();
+  await wizard.getByText("Smart Mirroring", { exact: true }).waitFor();
+  assert.equal(await wizard.getByText(/debugging/i).count(), 0);
+  await wizard.getByRole("button", { name: "Open Wireless Display" }).click();
+  await wizard.getByText(/Could not open Wireless Display/).waitFor();
+  await wizard.getByText(/PC missing/).click();
+  await wizard.getByRole("button", { name: "Optional features" }).click();
+  await wizard.getByRole("button", { name: "Projection settings" }).click();
+  const preview = wizard.getByRole("button", { name: "Show in MirrorLink" });
+  await preview.click();
+  await wizard.getByText(/Keep one Wireless Display window/).waitFor();
+  assert.equal(await page.locator("canvas").count(), 0);
+  await page.evaluate(() => {
+    globalThis.castBlocked = false;
+    globalThis.actions = [];
+  });
+  await wizard.getByRole("button", { name: "Open Wireless Display" }).click();
+  await preview.click();
+  const cast = page.getByLabel("Android Screen Cast screen");
+  await cast.waitFor({ state: "visible" });
+  assert.deepEqual(await page.evaluate(() => globalThis.castCalls), [
+    "launch",
+    "features",
+    "projection",
+    "preview",
+    "launch",
+    "preview",
+  ]);
+  assert.deepEqual(await page.evaluate(() => globalThis.castOptions), {
+    video: true,
+    audio: false,
+  });
+  assert.equal(await page.evaluate(() => globalThis.feeds.size), 0);
+  assert.equal(await page.getByTitle("Rotate device").count(), 0);
+  await page.waitForFunction(
+    () =>
+      globalThis.document
+        .querySelector("canvas")
+        ?.getContext("2d")
+        .getImageData(30, 30, 1, 1).data[1] > 180,
+  );
+  await cast.click();
+  await page.keyboard.press("x");
+  assert.deepEqual(await page.evaluate(() => globalThis.actions), []);
+  await page.evaluate(() => {
+    globalThis.castVideo.width = 144;
+    globalThis.castVideo.height = 256;
+  });
+  await page.waitForFunction(
+    () => globalThis.document.querySelector("canvas")?.height === 256,
+  );
+  await page.getByText("Test phone").click();
+  await second.waitFor({ state: "visible" });
+  await page.getByTitle("Disconnect", { exact: true }).click();
+  await page.evaluate(() =>
+    globalThis.castTrack.dispatchEvent(new globalThis.Event("ended")),
+  );
+  await page.getByText("Reconnect", { exact: true }).click();
+  await preview.click();
+  await cast.waitFor({ state: "visible" });
+  await page.getByTitle("Close preview").click();
+  await page.waitForFunction(() => globalThis.castTrack.readyState === "ended");
+  await page.getByRole("button", { name: "Screen Cast Android" }).click();
+  await wizard.getByRole("button", { name: "Android USB" }).click();
+  await wizard.getByRole("button", { name: /Advanced/ }).click();
+  await wizard.getByText(/enable Wireless debugging/).waitFor();
+  await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, dual creator previews, stalled feed recovery, theme, settings, privacy and support links, disconnect",
+    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, dual creator previews, stalled feed recovery, theme, settings, privacy and support links, Screen Cast preview, rotation, isolation, reconnect, disconnect",
   );
 } finally {
   await browser.close();

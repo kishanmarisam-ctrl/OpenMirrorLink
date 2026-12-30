@@ -20,6 +20,7 @@ import {
   Sun,
   Usb,
   Wifi,
+  Cast,
   Airplay,
   X,
   Link2,
@@ -46,6 +47,7 @@ import {
   type Bridge,
   keycodes,
 } from "../shared/model";
+import { CastWizard, previewReceiver } from "./cast";
 import { Player, screenshot, record } from "./video";
 import "./app.css";
 const api = window.mirror;
@@ -77,8 +79,9 @@ function Icon({
     </button>
   );
 }
+type PanelDevice = Device & { preview?: MediaStream };
 type PanelProps = {
-  device: Device;
+  device: PanelDevice;
   active: boolean;
   choose: () => void;
   remove: () => void;
@@ -95,7 +98,7 @@ function Panel({
   settings,
   quality,
 }: PanelProps) {
-  const { id } = device,
+  const { id, preview } = device,
     isIOS = id === "ios",
     monitor = quality === "creator";
   const panel = useRef<HTMLElement>(null),
@@ -116,7 +119,9 @@ function Panel({
     [capturing, setCapturing] = useState(false),
     [trim, setTrim] = useState(false);
   const rec = useRef<MediaRecorder | null>(null);
-  const send = (i: Input) => api.input(id, gen.current, i);
+  const send = (i: Input) => {
+    if (!preview) api.input(id, gen.current, i);
+  };
   const release = () => {
     pointer.current = null;
     send({ type: "release" });
@@ -125,8 +130,12 @@ function Panel({
     if (rec.current?.state === "recording") rec.current.stop();
   };
   const live = ready && status.mode !== "Disconnected" && !error;
-  const control = live && !monitor && status.mode !== "Mirroring";
+  const control = live && !preview && !monitor && status.mode !== "Mirroring";
   const connect = () => {
+    if (preview) {
+      settings();
+      return Promise.resolve();
+    }
     const start = api.start(id, quality);
     choose();
     return start;
@@ -138,6 +147,44 @@ function Panel({
           setStalled(lastFrame > 0 && performance.now() - lastFrame > 3000);
         }, 500)
       : undefined;
+    if (preview) {
+      setStats("");
+      setReady(false);
+      setStalled(false);
+      setStatus({
+        id,
+        generation: 0,
+        mode: "Mirroring",
+        detail: "Wireless Display · View only · Stop casting on the phone",
+      });
+      const close = previewReceiver(
+        preview,
+        canvas.current!,
+        (fps) => {
+          lastFrame = performance.now();
+          setReady(true);
+          if (fps !== undefined) setStats(fps + " fps");
+        },
+        () => {
+          stopRecord();
+          setReady(false);
+          lastFrame = 0;
+          setStats("");
+          setStalled(false);
+          setStatus({
+            id,
+            generation: 0,
+            mode: "Disconnected",
+            detail: "Preview ended. Reopen Wireless Display and reconnect.",
+          });
+        },
+      );
+      return () => {
+        clearInterval(watch);
+        stopRecord();
+        close();
+      };
+    }
     const player = new Player(
       canvas.current!,
       (fps, ms) => setStats(fps + " fps · " + ms + " ms"),
@@ -185,7 +232,7 @@ function Panel({
       stopRecord();
       window.removeEventListener("blur", blur);
     };
-  }, [id]);
+  }, [id, preview]);
   useEffect(() => {
     if (!active) pointer.current = null;
   }, [active]);
@@ -236,7 +283,11 @@ function Panel({
         <span className="spacer" />
         <span
           className="metrics"
-          title="Frames per second and local receive-to-draw time"
+          title={
+            preview
+              ? "Window preview frames per second"
+              : "Frames per second and local receive-to-draw time"
+          }
         >
           {stalled ? "" : stats}
         </span>
@@ -250,7 +301,7 @@ function Panel({
         >
           <Maximize />
         </Icon>
-        <Icon title="Disconnect" action={remove}>
+        <Icon title={preview ? "Close preview" : "Disconnect"} action={remove}>
           <Unplug />
         </Icon>
       </div>
@@ -328,7 +379,7 @@ function Panel({
         )}
       </div>
       <div className="tools">
-        {!isIOS && !monitor && (
+        {!preview && !isIOS && !monitor && (
           <>
             <Icon
               title="Back"
@@ -380,7 +431,7 @@ function Panel({
             </Icon>
           </>
         )}
-        {(isIOS || !monitor) && <i />}
+        {!preview && (isIOS || !monitor) && <i />}
         <Icon
           title="Screenshot"
           disabled={!live}
@@ -413,11 +464,11 @@ function Panel({
     </section>
   );
 }
-const tabs = ["Android USB", "Wireless", "AirPlay", "Pointer", "Settings"];
+const tabs = ["Screen Cast", "Android USB", "AirPlay"];
 function App() {
   const [light, setLight] = useState(localStorage.theme === "light"),
     [list, setList] = useState<Device[]>([]),
-    [open, setOpen] = useState<Device[]>([]),
+    [open, setOpen] = useState<PanelDevice[]>([]),
     [active, setActive] = useState(""),
     [dialog, setDialog] = useState(-1),
     [diag, setDiag] = useState("Scanning for devices…"),
@@ -470,13 +521,17 @@ function App() {
     setActive(id);
     api.select(id);
   }
-  function add(d: Device) {
+  function add(d: PanelDevice) {
     setDialog(-1);
-    setOpen((old) => (old.some((v) => v.id === d.id) ? old : [...old, d]));
+    setOpen((old) =>
+      old.some((v) => v.id === d.id)
+        ? old.map((v) => (v.id === d.id && d.preview ? d : v))
+        : [...old, d],
+    );
     choose(d.id);
   }
   function remove(id: string) {
-    void api.stop(id);
+    if (id !== "@cast") void api.stop(id);
     setOpen((a) => a.filter((v) => v.id !== id));
     if (active === id) choose(open.find((v) => v.id !== id)?.id || "");
   }
@@ -554,7 +609,13 @@ function App() {
               {d.id === "ios" ? <Airplay /> : <Smartphone />}
               <span>
                 {d.name}
-                <small>{d.id === "ios" ? "AirPlay" : d.id}</small>
+                <small>
+                  {d.preview
+                    ? "Wireless Display"
+                    : d.id === "ios"
+                      ? "AirPlay"
+                      : d.id}
+                </small>
               </span>
             </button>
           ))}
@@ -567,8 +628,8 @@ function App() {
             </Icon>
           </label>
           {devices}
-          <button className="side" onClick={() => setDialog(1)}>
-            <Wifi /> Wireless Android
+          <button className="side" onClick={() => setDialog(0)}>
+            <Cast /> Screen Cast
           </button>
           <button className="side" onClick={() => setDialog(2)}>
             <Airplay /> AirPlay receiver
@@ -589,7 +650,7 @@ function App() {
               <p>
                 Connect both phones, then record in each Camera app.
                 <br />
-                View only · up to 960 px at 24 fps · no microphone access
+                View only · Record on the phones
               </p>
             ) : (
               <p>
@@ -599,11 +660,11 @@ function App() {
               </p>
             )}
             <div className="options">
-              {[Usb, Wifi, Airplay].map((I, n) => (
+              {[Cast, Usb, Airplay].map((I, n) => (
                 <button key={n} onClick={() => setDialog(n)}>
                   <I />
                   <span>
-                    {["USB cable", "Wireless", "AirPlay"][n]}
+                    {["Screen Cast", "USB cable", "AirPlay"][n]}
                     <small>{n === 2 ? "iPhone & iPad" : "Android"}</small>
                   </span>
                   <ChevronRight />
@@ -654,7 +715,7 @@ function App() {
                   settings={() => {
                     if (document.fullscreenElement)
                       void document.exitFullscreen();
-                    setDialog(3);
+                    setDialog(d.preview ? 0 : 3);
                   }}
                   quality={creator ? "creator" : quality}
                 />
@@ -684,12 +745,14 @@ function App() {
                 <X />
               </Icon>
             </div>
-            {dialog < 3 && (
+            {(dialog < 3 || dialog === 5) && (
               <nav>
-                {tabs.slice(0, 3).map((name, i) => (
+                {tabs.map((name, i) => (
                   <button
                     key={i}
-                    className={dialog === i ? "selected" : ""}
+                    className={
+                      (dialog === 5 ? 1 : dialog) === i ? "selected" : ""
+                    }
                     onClick={() => setDialog(i)}
                   >
                     {name}
@@ -698,6 +761,18 @@ function App() {
               </nav>
             )}
             {dialog === 0 && (
+              <CastWizard
+                attach={(preview) =>
+                  add({
+                    id: "@cast",
+                    name: "Android Screen Cast",
+                    state: "Mirroring",
+                    preview,
+                  })
+                }
+              />
+            )}
+            {dialog === 1 && (
               <>
                 <p>
                   Enable USB debugging under Developer options. Connect your
@@ -708,14 +783,20 @@ function App() {
                 <button onClick={scan}>
                   <RefreshCw /> Scan again
                 </button>
+                <button onClick={() => setDialog(5)}>
+                  <Wifi /> Advanced · ADB over Wi-Fi
+                </button>
               </>
             )}
-            {dialog === 1 && (
+            {dialog === 5 && (
               <>
+                <button onClick={() => setDialog(1)}>
+                  <ChevronLeft /> Android USB
+                </button>
                 <p>
-                  Enable Wireless debugging on Android 11+. Use the pairing port
-                  and six-digit code first. Then enter the debugging port and
-                  leave the code blank.
+                  For wireless ADB control, enable Wireless debugging on Android
+                  11+. Use the pairing port and six-digit code first. Then enter
+                  the debugging port and leave the code blank.
                 </p>
                 <label>Local address and port</label>
                 <input
@@ -838,8 +919,8 @@ function App() {
                   </p>
                 ) : (
                   <p>
-                    Applies to new and reconnected sessions. The sender and
-                    display determine actual frame rate.
+                    Applies to new and reconnected ADB and AirPlay sessions. The
+                    sender and display determine actual frame rate.
                   </p>
                 )}
                 {!creator && (

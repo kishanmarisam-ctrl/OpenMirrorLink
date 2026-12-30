@@ -25,7 +25,8 @@ static class Program
         if(d.Descriptor==null)throw new InvalidOperationException();
         return c;
     }
-    static async Task<int> Main(){
+    static async Task<int> Main(string[] args){
+        if (args.Length > 0) return args.Length == 1 ? await WirelessDisplay.Run(args[0]) : 1;
         try {
             var adapter=await BluetoothAdapter.GetDefaultAsync();
             if(adapter?.IsPeripheralRoleSupported!=true)return 2;

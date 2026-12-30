@@ -13,6 +13,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { Android } from "./android";
+import { castAction, CastPermission, receiver } from "./cast";
 import { Hid } from "./hid";
 import { airplay } from "./airplay";
 import { Sessions } from "./sessions";
@@ -54,9 +55,30 @@ else
       });
       wc.setWindowOpenHandler(() => ({ action: "deny" }));
       wc.on("will-navigate", (e) => e.preventDefault());
-      session.defaultSession.setPermissionRequestHandler((_w, _p, cb) =>
-        cb(false),
+      const cast = new CastPermission();
+      const trusted = () =>
+        !wc.isDestroyed() &&
+        win.isFocused() &&
+        wc.mainFrame.url === pathToFileURL(page).href;
+      session.defaultSession.setPermissionRequestHandler(
+        (sender, permission, cb, details) =>
+          cb(
+            permission === "display-capture" &&
+              sender === wc &&
+              trusted() &&
+              details.isMainFrame &&
+              "mediaTypes" in details &&
+              cast.approve(details.mediaTypes),
+          ),
       );
+      session.defaultSession.setDisplayMediaRequestHandler((request, cb) => {
+        const source = cast.take(
+          request.userGesture,
+          request.videoRequested,
+          request.audioRequested,
+        );
+        cb(trusted() && request.frame === wc.mainFrame ? source : null);
+      });
       session.defaultSession.setPermissionCheckHandler(() => false);
       const valid = (e: IpcMainEvent | IpcMainInvokeEvent) =>
         e.sender === wc &&
@@ -72,12 +94,21 @@ else
         (s) => send("status", s),
         (f) => send("frame", f),
       );
+      let castRequest = 0;
+      const cancelCastRequest = () => {
+        castRequest++;
+        cast.clear();
+      };
       const cleanup = () => {
+        cancelCastRequest();
         sessions.close();
         hid.disconnect();
         bridgeRequest++;
       };
-      win.on("blur", () => sessions.release());
+      win.on("blur", () => {
+        cancelCastRequest();
+        sessions.release();
+      });
       wc.on("did-start-loading", cleanup);
       wc.on("render-process-gone", cleanup);
       win.on("closed", () => {
@@ -95,6 +126,19 @@ else
       handle("open-resource", (id: unknown) =>
         shell.openExternal(resourceUrl(id)),
       );
+      handle("cast", async (action: unknown) => {
+        cancelCastRequest();
+        const request = castRequest;
+        const command = castAction(action);
+        if (
+          command === "ms-settings:project" ||
+          command === "ms-settings:optionalfeatures"
+        )
+          return shell.openExternal(command);
+        const hwnd = await receiver(dir, command);
+        if (command === "cast-window" && request === castRequest && trusted())
+          cast.prepare(hwnd);
+      });
       handle("list", () => android.list());
       handle("connect", (addr: string, code?: string) =>
         android.wifi(addr, code),

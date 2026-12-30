@@ -533,3 +533,34 @@ article input {
     display: none;
   }
 }
+.cast-guide,
+.cast-steps {
+  display: grid;
+  gap: 12px;
+}
+.cast-guide {
+  font-size: 13px;
+}
+.cast-guide strong,
+.cast-guide b {
+  color: var(--fg);
+}
+.cast-steps {
+  background: var(--elevated);
+  border-radius: 10px;
+  padding: 13px;
+  gap: 7px;
+}
+.cast-guide summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.cast-guide [role="status"] {
+  color: var(--fg);
+}
+.cast-guide details p {
+  margin: 10px 0;
+}
+.cast-guide .row button {
+  flex: 1;
+}

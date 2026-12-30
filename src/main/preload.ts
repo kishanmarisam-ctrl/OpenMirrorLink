@@ -8,6 +8,7 @@ function listen<T>(event: string, cb: (x: T) => void) {
   };
 }
 const api: API = {
+  cast: (action) => ipcRenderer.invoke("cast", action),
   openResource: (id) => ipcRenderer.invoke("open-resource", id),
   list: () => ipcRenderer.invoke("list"),
   connect: (a, c) => ipcRenderer.invoke("connect", a, c),
