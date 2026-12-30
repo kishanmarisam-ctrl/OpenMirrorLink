@@ -51,8 +51,8 @@ export class Android {
               )
             : resolve(result.trim()),
       );
-      p.stdin?.on("error", () => {});
-      p.stdin?.end(stdin);
+      p?.stdin?.on("error", () => {});
+      p?.stdin?.end(stdin);
     });
   }
   async list() {
@@ -223,6 +223,7 @@ export class Android {
         clearTimeout(timeout);
         keys.input({ type: "release" });
         control?.end();
+        control?.destroySoon();
         video?.destroy();
         child?.kill();
         remove();

@@ -28,31 +28,37 @@ try {
       w.actions = [];
       w.captures = [];
       w.feeds = new Map();
-      w.castCalls = [];
-      w.castBlocked = true;
-      w.castVideo = globalThis.document.createElement("canvas");
-      w.castVideo.width = 256;
-      w.castVideo.height = 144;
-      globalThis.navigator.mediaDevices.getDisplayMedia = async (options) => {
-        w.castOptions = options;
-        const stream = w.castVideo.captureStream(25);
-        w.castTrack = stream.getVideoTracks()[0];
-        const timer = globalThis.setInterval(() => {
-          if (stream.getVideoTracks()[0].readyState === "ended") {
-            globalThis.clearInterval(timer);
-            return;
-          }
-          const ctx = w.castVideo.getContext("2d");
-          ctx.fillStyle = "#00dd55";
-          ctx.fillRect(0, 0, w.castVideo.width, w.castVideo.height);
-        }, 40);
-        return stream;
-      };
+      w.streams = [];
+      w.emit = emit;
       w.mirror = {
-        cast: async (action) => {
-          w.castCalls.push(action);
-          if (w.castBlocked && (action === "launch" || action === "preview"))
-            throw Error("Missing receiver");
+        diagnostics: async () => ["AirPlay listening"],
+        networks: async () => [{ name: "Wi-Fi", address: "192.168.1.21" }],
+        castResponse: async (g, request, allow) => {
+          if (request !== 77 || !allow)
+            throw Error("expected explicit consent");
+          const source = globalThis.document.createElement("canvas");
+          source.width = 144;
+          source.height = 256;
+          const ctx = source.getContext("2d");
+          ctx.fillStyle = "#00dd55";
+          ctx.fillRect(0, 0, 144, 256);
+          const blob = await new Promise((resolve) =>
+            source.toBlob(resolve, "image/jpeg"),
+          );
+          const data = new Uint8Array(await blob.arrayBuffer());
+          emit("status", {
+            id: "@cast",
+            generation: g,
+            mode: "Mirroring",
+            detail: "Miracast",
+          });
+          emit("frame", {
+            id: "@cast",
+            generation: g,
+            time: Date.now(),
+            bytes: data,
+            key: true,
+          });
         },
         openResource: async (id) => {
           if (w.failOpen) throw Error("No browser");
@@ -65,6 +71,16 @@ try {
         frame: (cb) => on("frame", cb),
         start: async (id, quality) => {
           const g = ++generation;
+          if (id === "@cast") {
+            emit("status", {
+              id,
+              generation: g,
+              mode: "Disconnected",
+              detail: "Allow screen sharing?",
+              request: 77,
+            });
+            return;
+          }
           emit("status", {
             id,
             generation: g,
@@ -79,7 +95,7 @@ try {
               bytes: new Uint8Array(bytes),
               key: true,
             });
-          w.feeds.set(id, { quality, send });
+          w.feeds.set(id, { quality, send, g });
           send();
         },
         stop: async (id) => {
@@ -89,6 +105,7 @@ try {
         input: (id, g, e) => w.actions.push({ id, g, ...e }),
         save: async (ext, b) => {
           w.captures.push([ext, b.length]);
+          if (ext === "webm") w.lastClip = b;
           if (w.delaySave)
             await new Promise((resolve) => {
               w.finishSave = resolve;
@@ -114,6 +131,7 @@ try {
   const first = page.locator("canvas").first();
   await first.waitFor({ state: "visible" });
   await page.getByText("AirPlay receiver").click();
+  await page.getByLabel("Receiver network").selectOption("192.168.1.21");
   await page.getByText("Start receiver").click();
   const second = page.locator("canvas").nth(1);
   await second.waitFor({ state: "visible" });
@@ -132,6 +150,37 @@ try {
       [320, 180, true],
     ],
   );
+  if (process.env.PANEL_CAPTURE)
+    await page.screenshot({ path: process.env.PANEL_CAPTURE });
+  const android = page.locator(".panel").first();
+  const ios = page.locator(".panel").nth(1);
+  const angle = (holder, name) =>
+    holder.getByRole("button", { name, exact: true });
+  const size = (c) => c.evaluate((el) => [el.width, el.height]);
+  await angle(android, "90°").click();
+  assert.deepEqual(await size(first), [180, 320]);
+  assert.deepEqual(await size(second), [320, 180]);
+  await angle(android, "Fill").click();
+  const box = await first.boundingBox();
+  await first.click({ position: { x: box.width * 0.25, y: box.height * 0.5 } });
+  const touch = await page.evaluate(() =>
+    globalThis.actions.find((i) => i.type === "down"),
+  );
+  assert.ok(
+    Math.abs(touch.y - 0.75) < 0.012 && Math.abs(touch.x - 0.5) < 0.012,
+  );
+  await angle(android, "Fit").click();
+  await angle(ios, "270°").click();
+  assert.deepEqual(await size(second), [180, 320]);
+  await angle(ios, "Auto").click();
+  await android.getByTitle("Full screen").click();
+  await page.waitForFunction(() => !!globalThis.document.fullscreenElement);
+  await android.getByTitle("Full screen").click();
+  await page.waitForFunction(() => !globalThis.document.fullscreenElement);
+  await angle(android, "0°").click();
+  await page.evaluate(() => {
+    globalThis.actions = [];
+  });
   const crop = page.getByTitle("Crop portrait padding (9:19.5)");
   await crop.click();
   assert.equal(await second.evaluate((c) => c.width), 83);
@@ -153,31 +202,69 @@ try {
   await page.getByTitle("Screenshot").first().click();
   await page.waitForFunction(() => globalThis.captures.length === 1);
   assert.ok(await page.evaluate(() => globalThis.captures[0][1] > 100));
+  await angle(android, "90°").click();
+  const sendFrames = async (id) =>
+    page.evaluate(async (id) => {
+      for (let i = 0; i < 12; i++) {
+        globalThis.feeds.get(id).send();
+        await new Promise((r) => globalThis.requestAnimationFrame(r));
+      }
+    }, id);
+  const clipSize = () =>
+    page.evaluate(async () => {
+      const video = globalThis.document.createElement("video");
+      const url = globalThis.URL.createObjectURL(
+        new globalThis.Blob([globalThis.lastClip], { type: "video/webm" }),
+      );
+      try {
+        await new Promise((resolve, reject) => {
+          video.onloadedmetadata = resolve;
+          video.onerror = reject;
+          video.src = url;
+        });
+        return [video.videoWidth, video.videoHeight];
+      } finally {
+        globalThis.URL.revokeObjectURL(url);
+      }
+    });
   await page.getByTitle("Record video").first().click();
-  await first.evaluate(async (c) => {
-    const ctx = c.getContext("2d");
-    for (let i = 0; i < 12; i++) {
-      await new Promise((resolve) => globalThis.requestAnimationFrame(resolve));
-      ctx.fillRect(i * 4, 0, 4, 4);
-    }
-  });
+  await sendFrames("test-android");
   await page.getByTitle("Stop recording").click();
   await page.waitForFunction(() => globalThis.captures.length === 2);
   const clip = await page.evaluate(() => globalThis.captures[1]);
   assert.equal(clip[0], "webm");
   assert.ok(clip[1] > 100);
+  assert.deepEqual(await clipSize(), [320, 180]);
+  await android.getByLabel("Record with preview rotation").check();
+  await android.getByTitle("Record video").click();
+  await angle(android, "180°").click();
+  await sendFrames("test-android");
+  await android.getByTitle("Stop recording").click();
+  await page.waitForFunction(() => globalThis.captures.length === 3);
+  assert.deepEqual(await clipSize(), [180, 320]);
+  await page.evaluate(() => {
+    globalThis.captures.pop();
+  });
+  await angle(android, "Auto").click();
+  await page.evaluate(() => {
+    globalThis.emit("status", {
+      id: "ios",
+      generation: globalThis.feeds.get("ios").g + 1,
+      mode: "Disconnected",
+      detail: "UxPlay stopped (exit 7)",
+    });
+  });
+  await ios.getByText("Retry").click();
+  await second.waitFor({ state: "visible" });
+  assert.deepEqual(await size(first), [320, 180]);
+  assert.equal(page.context().pages().length, 1);
   // A close request must stop the recorder and protect the asynchronous
   // write even when its panel has already gone away.
   await page.evaluate(() => {
     globalThis.delaySave = true;
   });
   await page.getByTitle("Record video").last().click();
-  await second.evaluate(async (c) => {
-    for (let i = 0; i < 8; i++) {
-      await new Promise((resolve) => globalThis.requestAnimationFrame(resolve));
-      c.getContext("2d").fillRect(i * 4, 0, 4, 4);
-    }
-  });
+  await sendFrames("ios");
   const canClose = () =>
     page.evaluate(() =>
       globalThis.dispatchEvent(
@@ -239,6 +326,8 @@ try {
   );
   assert.equal(await page.getByTitle("Bluetooth pointer").count(), 0);
   assert.equal(await page.getByTitle("Rotate device").count(), 0);
+  await angle(android, "270°").click();
+  assert.deepEqual(await size(first), [180, 320]);
   await page.evaluate(() => {
     globalThis.actions = [];
   });
@@ -273,79 +362,31 @@ try {
   await page.getByTitle("Disconnect", { exact: true }).click();
   await creator.click();
   assert.equal(await creator.getAttribute("aria-pressed"), "false");
-  // Use a real MediaStream from a synthetic receiver window. No ADB setup.
   await page.getByRole("button", { name: "Add device" }).click();
   const wizard = page.getByRole("dialog");
   await wizard.getByText("Smart View", { exact: true }).waitFor();
-  await wizard.getByText("Smart Mirroring", { exact: true }).waitFor();
-  assert.equal(await wizard.getByText(/debugging/i).count(), 0);
-  await wizard.getByRole("button", { name: "Open Wireless Display" }).click();
-  await wizard.getByText(/Could not open Wireless Display/).waitFor();
-  await wizard.getByText(/PC missing/).click();
-  await wizard.getByRole("button", { name: "Optional features" }).click();
-  await wizard.getByRole("button", { name: "Projection settings" }).click();
-  const preview = wizard.getByRole("button", { name: "Show in MirrorLink" });
-  await preview.click();
-  await wizard.getByText(/Keep one Wireless Display window/).waitFor();
-  assert.equal(await page.locator("canvas").count(), 0);
-  await page.evaluate(() => {
-    globalThis.castBlocked = false;
-    globalThis.actions = [];
-  });
-  await wizard.getByRole("button", { name: "Open Wireless Display" }).click();
-  await preview.click();
+  await wizard.getByRole("button", { name: "Start Screen Cast" }).click();
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
   const cast = page.getByLabel("Android Screen Cast screen");
   await cast.waitFor({ state: "visible" });
-  assert.deepEqual(await page.evaluate(() => globalThis.castCalls), [
-    "launch",
-    "features",
-    "projection",
-    "preview",
-    "launch",
-    "preview",
-  ]);
-  assert.deepEqual(await page.evaluate(() => globalThis.castOptions), {
-    video: true,
-    audio: false,
+  assert.deepEqual(await size(cast), [144, 256]);
+  await angle(android, "90°").click();
+  assert.deepEqual(await size(cast), [256, 144]);
+  await page.evaluate(() => {
+    globalThis.actions = [];
   });
-  assert.equal(await page.evaluate(() => globalThis.feeds.size), 0);
-  assert.equal(await page.getByTitle("Rotate device").count(), 0);
-  await page.waitForFunction(
-    () =>
-      globalThis.document
-        .querySelector("canvas")
-        ?.getContext("2d")
-        .getImageData(30, 30, 1, 1).data[1] > 180,
-  );
   await cast.click();
   await page.keyboard.press("x");
   assert.deepEqual(await page.evaluate(() => globalThis.actions), []);
-  await page.evaluate(() => {
-    globalThis.castVideo.width = 144;
-    globalThis.castVideo.height = 256;
-  });
-  await page.waitForFunction(
-    () => globalThis.document.querySelector("canvas")?.height === 256,
-  );
-  await page.getByText("Test phone").click();
-  await second.waitFor({ state: "visible" });
+  assert.equal(page.context().pages().length, 1);
   await page.getByTitle("Disconnect", { exact: true }).click();
-  await page.evaluate(() =>
-    globalThis.castTrack.dispatchEvent(new globalThis.Event("ended")),
-  );
-  await page.getByText("Reconnect", { exact: true }).click();
-  await preview.click();
-  await cast.waitFor({ state: "visible" });
-  await page.getByTitle("Close preview").click();
-  await page.waitForFunction(() => globalThis.castTrack.readyState === "ended");
-  await page.getByRole("button", { name: "Screen Cast Android" }).click();
-  await wizard.getByRole("button", { name: "Android USB" }).click();
-  await wizard.getByRole("button", { name: /Advanced/ }).click();
+  await page.getByRole("button", { name: "USB cable Android" }).click();
+  await wizard.getByRole("button", { name: /Android Wi-Fi/ }).click();
   await wizard.getByText(/enable Wireless debugging/).waitFor();
   await page.keyboard.press("Escape");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: two real H.264 decoders, click, key, scroll, input isolation, screenshot, recording, close during save, live crop, dual creator previews, stalled feed recovery, theme, settings, privacy and support links, Screen Cast preview, rotation, isolation, reconnect, disconnect",
+    "PASS H.264 and JPEG panels, per-panel rotation, Fill coordinates, fullscreen, source and rotated WebM, crash/retry, input isolation, Creator, captures, settings and cleanup",
   );
 } finally {
   await browser.close();

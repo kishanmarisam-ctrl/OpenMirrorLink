@@ -11,91 +11,218 @@ export function avcCodec(b: Uint8Array) {
   }
   return "avc1.42E01F";
 }
+type Picture = VideoFrame | ImageBitmap;
+function dimensions(frame: Picture) {
+  return "displayWidth" in frame
+    ? [frame.displayWidth, frame.displayHeight]
+    : [frame.width, frame.height];
+}
+
+// The preview may rotate or crop independently. A recording gets a fixed
+// size and angle for its lifetime, even if the preview or encoder turns.
+function paint(
+  canvas: HTMLCanvasElement,
+  frame: Picture,
+  turn: number,
+  crop: number,
+  fixed = false,
+) {
+  const [width, height] = dimensions(frame);
+  const w = crop && width > height ? Math.round(height * crop) : width;
+  const dw = turn % 2 ? height : w,
+    dh = turn % 2 ? w : height;
+  if (!fixed && (canvas.width !== dw || canvas.height !== dh)) {
+    canvas.width = dw;
+    canvas.height = dh;
+  }
+  const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true })!;
+  ctx.resetTransform();
+  const scale = Math.min(canvas.width / dw, canvas.height / dh);
+  if (fixed) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((turn * Math.PI) / 2);
+  ctx.scale(scale, scale);
+  ctx.drawImage(
+    frame,
+    (width - w) / 2,
+    0,
+    w,
+    height,
+    -w / 2,
+    -height / 2,
+    w,
+    height,
+  );
+  ctx.resetTransform();
+}
+
 export class Player {
   private decoder?: VideoDecoder;
   private gen = -1;
+  private epoch = 0;
   private crop = 0;
-  private displayed?: VideoFrame;
+  private turns = 0;
+  private displayed?: Picture;
+  private recording?: { canvas: HTMLCanvasElement; turn: number };
   private waiting = true;
   private frames = 0;
   private start = performance.now();
   private last = 0;
+  private jpegBusy = false;
+  private pending?: Frame;
+  private software = false;
+  private lastKey?: Frame;
+  private codec = "";
   constructor(
     private canvas: HTMLCanvasElement,
     private stats: (fps: number, ms: number) => void,
     private error: (msg: string) => void,
     private changed: () => void,
   ) {}
-  close() {
-    this.displayed?.close();
-    this.displayed = undefined;
+  private resetDecoder() {
     if (this.decoder && this.decoder.state !== "closed") this.decoder.close();
     this.decoder = undefined;
     this.waiting = true;
+    this.epoch++;
+  }
+  close() {
+    this.resetDecoder();
+    this.displayed?.close();
+    this.displayed = undefined;
+    this.lastKey = undefined;
+    this.pending = undefined;
+    this.jpegBusy = false;
+    this.software = false;
     this.frames = 0;
     this.start = performance.now();
   }
-  private fail = () => {
-    this.close();
-    this.error("Video decode failed. Reconnect or lower quality.");
+  private failed = () => {
+    this.resetDecoder();
+    if (!this.software && this.lastKey) {
+      this.software = true;
+      this.feed(this.lastKey);
+    } else this.error("Video decoding failed. Retry or use a lower quality.");
   };
   setCrop(ratio: number) {
     this.crop = ratio;
-    // Static screens may not produce another frame until the next gesture.
-    if (this.displayed) this.draw(this.displayed);
+    this.redraw();
   }
-  private draw(frame: VideoFrame) {
-    const w = frame.displayWidth,
-      h = frame.displayHeight;
-    const width = this.crop && w > h ? Math.round(h * this.crop) : w;
-    if (this.canvas.width !== width || this.canvas.height !== h) {
-      this.canvas.width = width;
-      this.canvas.height = h;
+  rotate(turns: number) {
+    this.turns = turns;
+    this.redraw();
+  }
+  private redraw() {
+    if (this.displayed)
+      paint(this.canvas, this.displayed, this.turns, this.crop);
+  }
+  snapshot(turn = 0) {
+    if (!this.displayed) throw Error("Waiting for video");
+    const canvas = document.createElement("canvas");
+    paint(canvas, this.displayed, turn, 0);
+    return canvas;
+  }
+  beginRecording(rotated: boolean) {
+    const turn = rotated ? this.turns : 0;
+    const canvas = this.snapshot(turn);
+    this.recording = { canvas, turn };
+    return canvas;
+  }
+  endRecording() {
+    this.recording = undefined;
+  }
+  private show(frame: Picture, time: number) {
+    this.displayed?.close();
+    this.displayed = frame;
+    this.redraw();
+    if (this.recording)
+      paint(this.recording.canvas, frame, this.recording.turn, 0, true);
+    this.changed();
+    const now = performance.now();
+    this.frames++;
+    if (now - this.start >= 900) {
+      this.stats(
+        Math.round((this.frames * 1000) / (now - this.start)),
+        Math.max(0, Math.round(Date.now() - time)),
+      );
+      this.start = now;
+      this.frames = 0;
     }
-    this.canvas
-      .getContext("2d", { alpha: false, desynchronized: true })!
-      .drawImage(frame, (w - width) / 2, 0, width, h, 0, 0, width, h);
+  }
+  private async jpeg(f: Frame) {
+    if (this.jpegBusy) {
+      this.pending = f;
+      return;
+    }
+    this.jpegBusy = true;
+    const epoch = this.epoch;
+    try {
+      const frame = await createImageBitmap(
+        new Blob([f.bytes as Uint8Array<ArrayBuffer>], { type: "image/jpeg" }),
+      );
+      if (epoch !== this.epoch) {
+        frame.close();
+        return;
+      }
+      this.show(frame, f.time);
+    } catch {
+      if (epoch === this.epoch)
+        this.error("Invalid wireless display frame. Retry.");
+    } finally {
+      if (epoch === this.epoch) {
+        this.jpegBusy = false;
+        const next = this.pending;
+        this.pending = undefined;
+        if (next) void this.jpeg(next);
+      }
+    }
   }
   feed(f: Frame) {
     if (f.generation !== this.gen) {
       this.close();
       this.gen = f.generation;
     }
+    if (f.id === "@cast") {
+      void this.jpeg(f);
+      return;
+    }
+    if (this.decoder && this.decoder.decodeQueueSize > 12) this.resetDecoder();
     if (this.waiting && !f.key) return;
+    if (f.key) {
+      this.lastKey = f;
+      const codec = avcCodec(f.bytes);
+      if (this.codec && this.codec !== codec) this.resetDecoder();
+      this.codec = codec;
+    }
     try {
       if (!this.decoder) {
+        const epoch = this.epoch;
         this.decoder = new VideoDecoder({
-          error: this.fail,
+          error: () => {
+            if (epoch === this.epoch) this.failed();
+          },
           output: (frame) => {
-            this.displayed?.close();
-            this.displayed = frame;
+            if (epoch !== this.epoch) {
+              frame.close();
+              return;
+            }
             try {
-              this.draw(frame);
-              this.changed();
-              const now = performance.now();
-              if (++this.frames && now - this.start >= 900) {
-                this.stats(
-                  Math.round((1000 * this.frames) / (now - this.start)),
-                  Math.max(0, Math.round(Date.now() - frame.timestamp / 1000)),
-                );
-                this.start = now;
-                this.frames = 0;
-              }
+              this.show(frame, frame.timestamp / 1000);
             } catch {
-              this.fail();
+              this.failed();
             }
           },
         });
         this.decoder.configure({
-          codec: avcCodec(f.bytes),
+          codec: this.codec,
           optimizeForLatency: true,
-          hardwareAcceleration: "no-preference",
+          hardwareAcceleration: this.software
+            ? "prefer-software"
+            : "no-preference",
         });
         this.error("");
-      }
-      if (this.decoder.decodeQueueSize > 12) {
-        this.close();
-        return;
       }
       this.waiting = false;
       this.last = Math.max(this.last + 1, f.time * 1000);
@@ -107,7 +234,7 @@ export class Player {
         }),
       );
     } catch {
-      this.fail();
+      this.failed();
     }
   }
 }
@@ -174,6 +301,11 @@ export function record(
       if (size >= 240 * 1024 * 1024) stop();
     };
     recorder.start(1500);
+    stream
+      .getVideoTracks()
+      .forEach((track) =>
+        (track as CanvasCaptureMediaStreamTrack).requestFrame?.(),
+      );
     const release = guardCapture(notice, stop);
     recorder.onstop = async () => {
       closeTracks();

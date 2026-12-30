@@ -41,13 +41,14 @@ import { resources } from "../shared/resources";
 import {
   mapPoint,
   type Device,
+  type Network,
   type Quality,
   type Status,
   type Input,
   type Bridge,
   keycodes,
 } from "../shared/model";
-import { CastWizard, previewReceiver } from "./cast";
+import { CastWizard } from "./cast";
 import { Player, screenshot, record } from "./video";
 import "./app.css";
 const api = window.mirror;
@@ -79,7 +80,7 @@ function Icon({
     </button>
   );
 }
-type PanelDevice = Device & { preview?: MediaStream };
+type PanelDevice = Device & { adapter?: string };
 type PanelProps = {
   device: PanelDevice;
   active: boolean;
@@ -98,7 +99,8 @@ function Panel({
   settings,
   quality,
 }: PanelProps) {
-  const { id, preview } = device,
+  const { id } = device,
+    isCast = id === "@cast",
     isIOS = id === "ios",
     monitor = quality === "creator";
   const panel = useRef<HTMLElement>(null),
@@ -117,10 +119,14 @@ function Panel({
     [ready, setReady] = useState(false),
     [error, setError] = useState(""),
     [capturing, setCapturing] = useState(false),
-    [trim, setTrim] = useState(false);
+    [trim, setTrim] = useState(false),
+    [angle, setAngle] = useState(-1),
+    [fill, setFill] = useState(false),
+    [rotatedRecording, setRotatedRecording] = useState(false);
+  const turn = Math.max(0, angle);
   const rec = useRef<MediaRecorder | null>(null);
   const send = (i: Input) => {
-    if (!preview) api.input(id, gen.current, i);
+    if (!isCast) api.input(id, gen.current, i);
   };
   const release = () => {
     pointer.current = null;
@@ -130,61 +136,34 @@ function Panel({
     if (rec.current?.state === "recording") rec.current.stop();
   };
   const live = ready && status.mode !== "Disconnected" && !error;
-  const control = live && !preview && !monitor && status.mode !== "Mirroring";
+  const control = live && !isCast && !monitor && status.mode !== "Mirroring";
   const connect = () => {
-    if (preview) {
-      settings();
-      return Promise.resolve();
-    }
-    const start = api.start(id, quality);
+    release();
+    stopRecord();
+    setReady(false);
+    setError("");
+    setStalled(false);
+    playerRef.current?.close();
+    setStatus({
+      id,
+      generation: gen.current,
+      mode: "Disconnected",
+      detail: "Connecting…",
+    });
+    const start = api.start(id, quality, device.adapter).catch((err) => {
+      setStatus((s) => ({ ...s, detail: message(err) }));
+    });
     choose();
     return start;
   };
   useEffect(() => {
     let lastFrame = 0;
-    const watch = monitor
-      ? window.setInterval(() => {
-          setStalled(lastFrame > 0 && performance.now() - lastFrame > 3000);
-        }, 500)
-      : undefined;
-    if (preview) {
-      setStats("");
-      setReady(false);
-      setStalled(false);
-      setStatus({
-        id,
-        generation: 0,
-        mode: "Mirroring",
-        detail: "Wireless Display · View only · Stop casting on the phone",
-      });
-      const close = previewReceiver(
-        preview,
-        canvas.current!,
-        (fps) => {
-          lastFrame = performance.now();
-          setReady(true);
-          if (fps !== undefined) setStats(fps + " fps");
-        },
-        () => {
-          stopRecord();
-          setReady(false);
-          lastFrame = 0;
-          setStats("");
-          setStalled(false);
-          setStatus({
-            id,
-            generation: 0,
-            mode: "Disconnected",
-            detail: "Preview ended. Reopen Wireless Display and reconnect.",
-          });
-        },
+    const watch = window.setInterval(() => {
+      setStalled(
+        lastFrame > 0 &&
+          performance.now() - lastFrame > (monitor ? 3000 : 12000),
       );
-      return () => {
-        clearInterval(watch);
-        stopRecord();
-        close();
-      };
-    }
+    }, 500);
     const player = new Player(
       canvas.current!,
       (fps, ms) => setStats(fps + " fps · " + ms + " ms"),
@@ -218,7 +197,7 @@ function Panel({
     });
     // Subscribe before starting. The receiver can send its PIN immediately.
     let mounted = true;
-    void api.start(id, quality).catch((err) => {
+    void api.start(id, quality, device.adapter).catch((err) => {
       if (mounted) setStatus((s) => ({ ...s, detail: message(err) }));
     });
     const blur = () => release();
@@ -232,7 +211,7 @@ function Panel({
       stopRecord();
       window.removeEventListener("blur", blur);
     };
-  }, [id, preview]);
+  }, [id, device.adapter]);
   useEffect(() => {
     if (!active) pointer.current = null;
   }, [active]);
@@ -242,10 +221,11 @@ function Panel({
       e.clientX,
       e.clientY,
       c.getBoundingClientRect(),
-      c.width,
-      c.height,
-      0,
+      turn % 2 ? c.height : c.width,
+      turn % 2 ? c.width : c.height,
+      turn,
       drag,
+      fill,
     );
   }
   const up = (e: PointerEvent) => {
@@ -261,9 +241,18 @@ function Panel({
       return;
     }
     try {
-      rec.current = record(canvas.current!, notice, () => setCapturing(false));
+      const player = playerRef.current!;
+      rec.current = record(
+        player.beginRecording(rotatedRecording),
+        notice,
+        () => {
+          player.endRecording();
+          setCapturing(false);
+        },
+      );
       setCapturing(true);
     } catch {
+      playerRef.current?.endRecording();
       notice("Recording is unavailable on this system.");
     }
   };
@@ -283,11 +272,7 @@ function Panel({
         <span className="spacer" />
         <span
           className="metrics"
-          title={
-            preview
-              ? "Window preview frames per second"
-              : "Frames per second and local receive-to-draw time"
-          }
+          title="Frames per second and local receive-to-draw time"
         >
           {stalled ? "" : stats}
         </span>
@@ -301,13 +286,54 @@ function Panel({
         >
           <Maximize />
         </Icon>
-        <Icon title={preview ? "Close preview" : "Disconnect"} action={remove}>
+        <Icon title="Disconnect" action={remove}>
           <Unplug />
         </Icon>
+      </div>
+      <div
+        className="viewbar"
+        role="toolbar"
+        aria-label={device.name + " view"}
+      >
+        <div role="group" aria-label="Rotation">
+          {["Auto", "0°", "90°", "180°", "270°"].map((label, index) => (
+            <button
+              key={label}
+              aria-pressed={angle === index - 1}
+              title={
+                index === 0
+                  ? "Follow the source orientation"
+                  : "Rotate preview " + label
+              }
+              onClick={() => {
+                release();
+                setAngle(index - 1);
+                playerRef.current?.rotate(Math.max(0, index - 1));
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Scale">
+          {["Fit", "Fill"].map((label, index) => (
+            <button
+              key={label}
+              aria-pressed={fill === !!index}
+              onClick={() => {
+                release();
+                setFill(!!index);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="stage">
         <canvas
           ref={canvas}
+          style={{ objectFit: fill ? "cover" : "contain" }}
           tabIndex={0}
           aria-label={device.name + " screen"}
           className={live ? "visible" : ""}
@@ -358,28 +384,55 @@ function Panel({
         />
         {live && stalled && (
           <div className="stalled" role="status">
-            No new frames · Check the phone
+            No new frames · Check the phone{" "}
+            <button onClick={connect}>Retry</button>
           </div>
         )}
         {!live && (
           <div className="waiting">
             {isIOS ? <Airplay /> : <Smartphone />}
-            <h3>{status.pin ? "MirrorLink" : device.name}</h3>
+            <h3>{isIOS ? "MirrorLink · AirPlay" : device.name}</h3>
             <p>{error || status.detail}</p>
             {status.pin && (
               <>
-                <small>AirPlay code</small>
+                <small>{isIOS ? "AirPlay code" : "Miracast PIN"}</small>
                 <b className="pin">{status.pin}</b>
               </>
             )}
-            <button onClick={() => connect().catch((e) => notice(message(e)))}>
-              <RefreshCw /> Reconnect
-            </button>
+            {status.request ? (
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() =>
+                    api.castResponse(gen.current, status.request!, true)
+                  }
+                >
+                  Allow
+                </button>
+                <button
+                  onClick={() =>
+                    api.castResponse(gen.current, status.request!, false)
+                  }
+                >
+                  Decline
+                </button>
+              </div>
+            ) : (
+              <button onClick={connect}>
+                <RefreshCw /> Retry
+              </button>
+            )}
+            {isIOS && (
+              <small className="hint">
+                Same private LAN · Allow uxplay.exe on private networks and
+                multicast UDP 5353.
+              </small>
+            )}
           </div>
         )}
       </div>
       <div className="tools">
-        {!preview && !isIOS && !monitor && (
+        {!isCast && !isIOS && !monitor && (
           <>
             <Icon
               title="Back"
@@ -403,7 +456,7 @@ function Panel({
               <PanelsTopLeft />
             </Icon>
             <Icon
-              title="Rotate device"
+              title="Rotate Android device"
               disabled={!control}
               action={() => send({ type: "rotate" })}
             >
@@ -431,11 +484,11 @@ function Panel({
             </Icon>
           </>
         )}
-        {!preview && (isIOS || !monitor) && <i />}
+        {!isCast && (isIOS || !monitor) && <i />}
         <Icon
           title="Screenshot"
           disabled={!live}
-          action={() => screenshot(canvas.current!, notice)}
+          action={() => screenshot(playerRef.current!.snapshot(), notice)}
         >
           <Camera />
         </Icon>
@@ -458,13 +511,25 @@ function Panel({
           )}
         </Icon>
       </div>
+      <label
+        className="record-angle"
+        title="Default saves the source orientation. The preview angle at recording start is held for the entire clip."
+      >
+        <input
+          type="checkbox"
+          disabled={capturing}
+          checked={rotatedRecording}
+          onChange={(e) => setRotatedRecording(e.target.checked)}
+        />
+        Record with preview rotation
+      </label>
       <div className="detail" title={status.detail}>
         {status.detail}
       </div>
     </section>
   );
 }
-const tabs = ["Screen Cast", "Android USB", "AirPlay"];
+const tabs = ["Screen Cast", "Android", "AirPlay"];
 function App() {
   const [light, setLight] = useState(localStorage.theme === "light"),
     [list, setList] = useState<Device[]>([]),
@@ -476,6 +541,9 @@ function App() {
     [quality, setQuality] = useState<Quality>("balanced"),
     [toast, setToast] = useState(""),
     [split, setSplit] = useState(50);
+  const [networks, setNetworks] = useState<Network[]>([]),
+    [adapter, setAdapter] = useState(""),
+    [log, setLog] = useState<string[]>([]);
   const [addr, setAddr] = useState(""),
     [code, setCode] = useState(""),
     [result, setResult] = useState(""),
@@ -507,6 +575,16 @@ function App() {
   }, []);
   useEffect(() => {
     setResult("");
+    if (dialog === 2)
+      void api
+        .networks()
+        .then(setNetworks)
+        .catch(() => setNetworks([]));
+    if (dialog === 4)
+      void api
+        .diagnostics()
+        .then(setLog)
+        .catch(() => setLog([]));
     if (dialog === 3) void api.bridges().then(setPorts);
     if (dialog >= 0) {
       api.select("");
@@ -525,13 +603,13 @@ function App() {
     setDialog(-1);
     setOpen((old) =>
       old.some((v) => v.id === d.id)
-        ? old.map((v) => (v.id === d.id && d.preview ? d : v))
+        ? old.map((v) => (v.id === d.id ? d : v))
         : [...old, d],
     );
     choose(d.id);
   }
   function remove(id: string) {
-    if (id !== "@cast") void api.stop(id);
+    void api.stop(id);
     setOpen((a) => a.filter((v) => v.id !== id));
     if (active === id) choose(open.find((v) => v.id !== id)?.id || "");
   }
@@ -610,8 +688,8 @@ function App() {
               <span>
                 {d.name}
                 <small>
-                  {d.preview
-                    ? "Wireless Display"
+                  {d.id === "@cast"
+                    ? "Miracast"
                     : d.id === "ios"
                       ? "AirPlay"
                       : d.id}
@@ -715,7 +793,7 @@ function App() {
                   settings={() => {
                     if (document.fullscreenElement)
                       void document.exitFullscreen();
-                    setDialog(d.preview ? 0 : 3);
+                    setDialog(3);
                   }}
                   quality={creator ? "creator" : quality}
                 />
@@ -762,12 +840,11 @@ function App() {
             )}
             {dialog === 0 && (
               <CastWizard
-                attach={(preview) =>
+                start={() =>
                   add({
                     id: "@cast",
                     name: "Android Screen Cast",
-                    state: "Mirroring",
-                    preview,
+                    state: "Miracast",
                   })
                 }
               />
@@ -775,8 +852,9 @@ function App() {
             {dialog === 1 && (
               <>
                 <p>
-                  Enable USB debugging under Developer options. Connect your
-                  phone with a data cable, unlock it and approve this computer.
+                  For USB control, enable USB debugging in Developer options.
+                  Connect your phone with a data cable, unlock it and approve
+                  this computer.
                 </p>
                 {devices}
                 <p>{diag}</p>
@@ -784,7 +862,7 @@ function App() {
                   <RefreshCw /> Scan again
                 </button>
                 <button onClick={() => setDialog(5)}>
-                  <Wifi /> Advanced · ADB over Wi-Fi
+                  <Wifi /> Android Wi-Fi · ADB
                 </button>
               </>
             )}
@@ -841,7 +919,23 @@ function App() {
                     pointer tool after connecting.
                   </p>
                 )}
-                <button className="primary" onClick={() => add(ios)}>
+                <label htmlFor="network">Receiver network</label>
+                <select
+                  id="network"
+                  value={adapter}
+                  onChange={(e) => setAdapter(e.target.value)}
+                >
+                  <option value="">Automatic · prefer Wi-Fi</option>
+                  {networks.map((n) => (
+                    <option key={n.address} value={n.address}>
+                      {n.name} · {n.address}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="primary"
+                  onClick={() => add({ ...ios, adapter: adapter || undefined })}
+                >
                   <Airplay /> Start receiver
                 </button>
               </>
@@ -941,6 +1035,12 @@ function App() {
                   stop at about 240 MB.
                 </p>
                 <p>{diag}</p>
+                {!!log.length && (
+                  <details>
+                    <summary>Receiver diagnostics</summary>
+                    <pre className="receiver-log">{log.join("\n")}</pre>
+                  </details>
+                )}
                 <nav className="resources" aria-label="MirrorLink resources">
                   {(["privacy", "support"] as const).map((id) => (
                     <a

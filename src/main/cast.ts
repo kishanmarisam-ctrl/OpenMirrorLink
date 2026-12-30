@@ -1,77 +1,87 @@
-import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import type { Sink, Transport } from "./sessions";
+import { presets, type Quality } from "../shared/model";
+import { receiver } from "./receiver";
 
-// These are the only Windows actions the Screen Cast dialog can request.
-// No URI, executable, window title or capture ID comes from the renderer.
-export function castAction(action: unknown) {
-  switch (action) {
-    case "projection":
-      return "ms-settings:project";
-    case "features":
-      return "ms-settings:optionalfeatures";
-    case "launch":
-      return "cast-open";
-    case "preview":
-      return "cast-window";
+export function castError(code: number | null) {
+  switch (code) {
+    case 2:
+      return "Miracast unavailable. Check Wi-Fi, display drivers and the Windows Wireless Display feature.";
+    case 4:
+      return "Projection denied by Windows. Check permissions and device policy.";
+    case 5:
+      return "Another receiver is connected. Disconnect it and retry.";
+    case 7:
+      return "Windows could not decode this display. Reconnect the phone.";
     default:
-      throw Error("Unknown cast action");
+      return "Windows Miracast unavailable. Check Wi-Fi and Wireless Display support, or use Android USB or Wi-Fi.";
   }
 }
-
-export async function receiver(
-  dir: string,
-  command: "cast-open" | "cast-window",
-) {
-  const { stdout } = await promisify(execFile)(
+export function cast(dir: string, q: Quality, sink: Sink): Transport {
+  let pending = 0,
+    accepted = false,
+    live = false,
+    pc = "this PC";
+  const waiting = () =>
+    sink.status(
+      "Disconnected",
+      "Choose " + pc + " in Smart View or Screen mirroring.",
+    );
+  const proc = receiver(
+    "Screen Cast",
     join(dir, "hid", "MirrorLinkHid.exe"),
-    [command],
-    { timeout: 10000, maxBuffer: 1024, windowsHide: true },
+    ["cast-receive"],
+    {
+      ML_SIZE: String(presets[q][0]),
+      ML_CREATOR: q === "creator" ? "1" : "0",
+    },
+    sink,
+    (line, ready) => {
+      if (line === "READY" || line.startsWith("READY ")) {
+        pc = line.slice(6, 70) || pc;
+        ready();
+        if (!pending && !accepted) waiting();
+      } else if (line === "OFFLINE") {
+        pending = 0;
+        accepted = live = false;
+        waiting();
+      } else if (line === "ACCEPTED") {
+        accepted = true;
+        pending = 0;
+        sink.status("Disconnected", "Connecting to wireless display…");
+      } else if (/^ERROR [A-F0-9]{8}$/.test(line)) {
+        return castError(9) + " (" + line.slice(6) + ")";
+      } else {
+        const m = /^REQUEST (\d{1,9}) (\d{0,12})\|(.{0,64})$/.exec(line);
+        if (!m) return;
+        pending = Number(m[1]);
+        sink.status(
+          "Disconnected",
+          "Allow screen sharing from " + (m[3] || "this phone") + "?",
+          m[2] || undefined,
+          pending,
+        );
+      }
+    },
+    (data) => {
+      if (!accepted || data.length < 4 || data[0] !== 255 || data[1] !== 216)
+        return;
+      if (!live) {
+        live = true;
+        sink.status("Mirroring", "Miracast · View only");
+      }
+      sink.frame(data, true);
+    },
+    castError,
   );
-  return stdout.trim();
-}
-
-// The receiver lookup supplies the HWND of exactly one visible Windows
-// Wireless Display window. Electron uses window:<HWND>:0 for foreign windows.
-export class CastPermission {
-  private pending?: { id: string; expires: number; approved: boolean };
-  clear() {
-    this.pending = undefined;
-  }
-  prepare(hwnd: string) {
-    this.clear();
-    if (!/^[1-9]\d{0,9}$/.test(hwnd) || Number(hwnd) > 0xffffffff)
-      throw Error("Invalid Wireless Display window");
-    this.pending = {
-      id: "window:" + hwnd + ":0",
-      expires: Date.now() + 2000,
-      approved: false,
-    };
-  }
-  approve(types?: string[]) {
-    const item = this.pending;
-    if (
-      !item ||
-      item.approved ||
-      Date.now() >= item.expires ||
-      types?.length !== 1 ||
-      types[0] !== "video"
-    )
-      return false;
-    item.approved = true;
-    return true;
-  }
-  take(gesture: boolean, video: boolean, audio: boolean) {
-    const item = this.pending;
-    this.clear();
-    if (
-      !item?.approved ||
-      Date.now() >= item.expires ||
-      !gesture ||
-      !video ||
-      audio
-    )
-      return null;
-    return { video: { id: item.id, name: "Wireless Display" } };
-  }
+  return {
+    input() {},
+    respond(request, allow) {
+      if (pending && pending === request) {
+        pending = 0;
+        proc.write((allow ? "ALLOW " : "DENY ") + request);
+      }
+    },
+    close: proc.close,
+  };
 }

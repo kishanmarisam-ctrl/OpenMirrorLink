@@ -1,3 +1,4 @@
+import { diagnostic } from "./receiver";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { SerialPort } from "serialport";
@@ -144,7 +145,15 @@ export class Hid {
         this.change();
       }
     };
-    proc?.on("error", fail).on("exit", fail);
+    proc
+      ?.on("error", () => {
+        diagnostic("Windows HID launch failed");
+        fail();
+      })
+      .on("exit", (code) => {
+        if (active) diagnostic("Windows HID exit " + code);
+        fail();
+      });
     reader.on("error", fail).on("close", fail);
     writer.on("error", fail);
     const send = (s: string) => {
@@ -159,6 +168,10 @@ export class Hid {
       clearInterval(keep);
       if (port?.isOpen) port.close();
       proc?.stdin.end();
+      if (proc && proc.exitCode === null) {
+        const force = setTimeout(() => proc.kill(), 1200);
+        proc.once("exit", () => clearTimeout(force));
+      }
     };
     this.mouse = new RelativeMouse(send, scale);
     this.message = "Checking Bluetooth HID…";

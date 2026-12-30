@@ -16,6 +16,7 @@ export type Status = {
   mode: Mode;
   detail: string;
   pin?: string;
+  request?: number;
 };
 export type Frame = {
   id: string;
@@ -45,13 +46,15 @@ export type Input =
   | { type: "rotate" | "release" };
 export type Calibration = { x: number; y: number };
 export type Bridge = { id: string; label: string };
-export type CastAction = "launch" | "features" | "projection" | "preview";
+export type Network = { name: string; address: string };
 export type API = {
-  cast(action: CastAction): Promise<void>;
+  castResponse(generation: number, request: number, allow: boolean): void;
+  networks(): Promise<Network[]>;
+  diagnostics(): Promise<string[]>;
   openResource(id: Resource): Promise<void>;
   list(): Promise<Device[]>;
   connect(address: string, code?: string): Promise<string>;
-  start(id: string, q: Quality): Promise<void>;
+  start(id: string, q: Quality, adapter?: string): Promise<void>;
   stop(id: string): Promise<void>;
   select(id: string): void;
   input(id: string, generation: number, i: Input): void;
@@ -99,10 +102,14 @@ export function mapPoint(
   height: number,
   rotation = 0,
   drag = false,
+  fill = false,
 ): Point | null {
   if (Math.min(width, height, box.width, box.height) <= 0) return null;
   if (rotation % 2) [width, height] = [height, width];
-  const scale = Math.min(box.width / width, box.height / height);
+  const scale = (fill ? Math.max : Math.min)(
+    box.width / width,
+    box.height / height,
+  );
   const x = (px - box.left - box.width / 2) / (width * scale) + 0.5,
     y = (py - box.top - box.height / 2) / (height * scale) + 0.5;
   if (!drag && (x < 0 || x > 1 || y < 0 || y > 1)) return null;

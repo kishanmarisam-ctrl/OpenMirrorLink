@@ -8,11 +8,14 @@ function listen<T>(event: string, cb: (x: T) => void) {
   };
 }
 const api: API = {
-  cast: (action) => ipcRenderer.invoke("cast", action),
+  castResponse: (generation, request, allow) =>
+    ipcRenderer.send("cast-response", generation, request, allow),
+  networks: () => ipcRenderer.invoke("networks"),
+  diagnostics: () => ipcRenderer.invoke("diagnostics"),
   openResource: (id) => ipcRenderer.invoke("open-resource", id),
   list: () => ipcRenderer.invoke("list"),
   connect: (a, c) => ipcRenderer.invoke("connect", a, c),
-  start: (id, q) => ipcRenderer.invoke("start", id, q),
+  start: (id, q, adapter) => ipcRenderer.invoke("start", id, q, adapter),
   stop: (id) => ipcRenderer.invoke("stop", id),
   select: (id) => ipcRenderer.send("select", id),
   input: (id, g, i) => ipcRenderer.send("input", id, g, i),

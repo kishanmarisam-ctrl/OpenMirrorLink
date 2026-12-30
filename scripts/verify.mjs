@@ -43,11 +43,12 @@ assert.ok(existsSync(join(vendor, "empty.rc")));
 for (const name of ["rtp", "udp", "videoparsersbad", "app", "coreelements"])
   exe(join(vendor, "airplay/plugins", "libgst" + name + ".dll"), true);
 if (process.platform === "win32") {
-  // Exercise the packaged Win32 lookup without launching a receiver or
+  await import("./check-airplay.mjs");
+  // Exercise the packaged Miracast API probe without launching a receiver or
   // capturing a screen on the runner. No receiver is a valid result.
   const lookup = spawnSync(
     join(vendor, "hid/MirrorLinkHid.exe"),
-    ["cast-window"],
+    ["cast-probe"],
     {
       timeout: 20000,
       encoding: "utf8",
@@ -55,10 +56,8 @@ if (process.platform === "win32") {
     },
   );
   assert.ok(
-    lookup.status === 3 ||
-      (lookup.status === 0 && /^[1-9]\d*$/.test(lookup.stdout.trim())),
-    "Wireless Display lookup failed: " +
-      (lookup.error?.message || lookup.status),
+    lookup.status === 3 || lookup.status === 0,
+    "Miracast API probe failed: " + (lookup.error?.message || lookup.status),
   );
 }
 const hashes = [];

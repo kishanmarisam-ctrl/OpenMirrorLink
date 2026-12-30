@@ -7,11 +7,20 @@ import {
 } from "../shared/model";
 export type Sink = {
   frame: (bytes: Buffer, key: boolean) => void;
-  status: (mode: Status["mode"], detail: string, pin?: string) => void;
-  restart: (detail: string) => void;
+  status: (
+    mode: Status["mode"],
+    detail: string,
+    pin?: string,
+    request?: number,
+  ) => void;
+  restart: (detail: string, manual?: boolean) => void;
   reset: () => void;
 };
-export type Transport = { input: (i: Input) => void; close: () => void };
+export type Transport = {
+  respond?: (request: number, allow: boolean) => void;
+  input: (i: Input) => void;
+  close: () => void;
+};
 export type Factory = (id: string, q: Quality, sink: Sink) => Transport;
 type Session = {
   generation: number;
@@ -19,6 +28,7 @@ type Session = {
   quality: Quality;
   timer?: NodeJS.Timeout;
   tries: number;
+  since: number;
   mode: Status["mode"];
   live: boolean;
 };
@@ -42,6 +52,7 @@ export class Sessions {
       generation: 0,
       quality,
       tries: 0,
+      since: 0,
       mode: "Disconnected",
       live: false,
     };
@@ -69,7 +80,7 @@ export class Sessions {
       s.generation = ++this.seq;
       s.live = false;
     };
-    const status: Sink["status"] = (mode, detail, pin) => {
+    const status: Sink["status"] = (mode, detail, pin, request) => {
       if (!current()) return;
       if (mode === "Disconnected" && s.live) reset();
       if (s.quality === "creator" && mode !== "Disconnected") {
@@ -77,11 +88,18 @@ export class Sessions {
         detail = "View only · Record on the phone";
       }
       s.mode = mode;
-      this.state({ id, generation: s.generation, mode, detail, pin });
+      this.state({ id, generation: s.generation, mode, detail, pin, request });
     };
-    const restart = (detail: string) => {
+    const restart = (detail: string, manual = false) => {
       if (!current()) return;
       reset();
+      if (manual || s.tries >= 4) {
+        status("Disconnected", detail);
+        retired = true;
+        s.transport?.close();
+        s.transport = undefined;
+        return;
+      }
       status("Disconnected", detail + " · retrying");
       retired = true;
       s.timer = setTimeout(
@@ -97,14 +115,15 @@ export class Sessions {
     reset();
     status("Disconnected", "Connecting…");
     try {
-      s.transport = this.open(id, s.quality, {
+      const transport = this.open(id, s.quality, {
         reset,
         status,
         restart,
         frame: (bytes, key) => {
           if (!current() || (!s.live && !key)) return;
+          if (!s.live) s.since = Date.now();
           s.live = true;
-          s.tries = 0;
+          if (Date.now() - s.since >= 10000) s.tries = 0;
           this.video({
             id,
             generation: s.generation,
@@ -114,9 +133,25 @@ export class Sessions {
           });
         },
       });
-    } catch {
-      restart("Check installed components");
+      if (current()) s.transport = transport;
+      else transport.close();
+    } catch (err) {
+      restart(
+        err instanceof Error && err.message.startsWith("No active AirPlay")
+          ? err.message
+          : "Check installed components",
+        true,
+      );
     }
+  }
+  castResponse(generation: number, request: number, allow: boolean) {
+    const s = this.items.get("@cast");
+    if (
+      s?.generation === generation &&
+      typeof allow === "boolean" &&
+      Number.isSafeInteger(request)
+    )
+      s.transport?.respond?.(request, allow);
   }
   inputGeneration(id: string) {
     const s = this.items.get(id);

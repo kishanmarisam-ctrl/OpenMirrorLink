@@ -13,9 +13,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { Android } from "./android";
-import { castAction, CastPermission, receiver } from "./cast";
+import { cast } from "./cast";
 import { Hid } from "./hid";
-import { airplay } from "./airplay";
+import { diagnostics } from "./receiver";
+import { airplay, networks } from "./airplay";
 import { Sessions } from "./sessions";
 import { presets, type Quality, type Calibration } from "../shared/model";
 import { resourceUrl } from "../shared/resources";
@@ -55,31 +56,19 @@ else
       });
       wc.setWindowOpenHandler(() => ({ action: "deny" }));
       wc.on("will-navigate", (e) => e.preventDefault());
-      const cast = new CastPermission();
-      const trusted = () =>
+      const fullscreen = (
+        sender: Electron.WebContents | null,
+        permission: string,
+      ) =>
+        permission === "fullscreen" &&
+        sender === wc &&
         !wc.isDestroyed() &&
-        win.isFocused() &&
-        wc.mainFrame.url === pathToFileURL(page).href;
+        wc.getURL() === pathToFileURL(page).href;
       session.defaultSession.setPermissionRequestHandler(
-        (sender, permission, cb, details) =>
-          cb(
-            permission === "display-capture" &&
-              sender === wc &&
-              trusted() &&
-              details.isMainFrame &&
-              "mediaTypes" in details &&
-              cast.approve(details.mediaTypes),
-          ),
+        (sender, permission, callback, details) =>
+          callback(details.isMainFrame && fullscreen(sender, permission)),
       );
-      session.defaultSession.setDisplayMediaRequestHandler((request, cb) => {
-        const source = cast.take(
-          request.userGesture,
-          request.videoRequested,
-          request.audioRequested,
-        );
-        cb(trusted() && request.frame === wc.mainFrame ? source : null);
-      });
-      session.defaultSession.setPermissionCheckHandler(() => false);
+      session.defaultSession.setPermissionCheckHandler(fullscreen);
       const valid = (e: IpcMainEvent | IpcMainInvokeEvent) =>
         e.sender === wc &&
         e.senderFrame === wc.mainFrame &&
@@ -88,29 +77,28 @@ else
         if (!wc.isDestroyed()) wc.send(name, arg);
       };
       let bridgeRequest = 0;
+      let adapter: string | undefined;
       const sessions = new Sessions(
         (id, q, sink) =>
-          id === "ios" ? airplay(dir, q, sink, hid) : android.open(id, q, sink),
+          id === "ios"
+            ? airplay(dir, q, sink, hid, adapter)
+            : id === "@cast"
+              ? cast(dir, q, sink)
+              : android.open(id, q, sink),
         (s) => send("status", s),
         (f) => send("frame", f),
       );
-      let castRequest = 0;
-      const cancelCastRequest = () => {
-        castRequest++;
-        cast.clear();
-      };
       const cleanup = () => {
-        cancelCastRequest();
         sessions.close();
         hid.disconnect();
         bridgeRequest++;
       };
       win.on("blur", () => {
-        cancelCastRequest();
         sessions.release();
       });
       wc.on("did-start-loading", cleanup);
       wc.on("render-process-gone", cleanup);
+      app.on("will-quit", cleanup);
       win.on("closed", () => {
         cleanup();
         app.quit();
@@ -126,32 +114,29 @@ else
       handle("open-resource", (id: unknown) =>
         shell.openExternal(resourceUrl(id)),
       );
-      handle("cast", async (action: unknown) => {
-        cancelCastRequest();
-        const request = castRequest;
-        const command = castAction(action);
-        if (
-          command === "ms-settings:project" ||
-          command === "ms-settings:optionalfeatures"
-        )
-          return shell.openExternal(command);
-        const hwnd = await receiver(dir, command);
-        if (command === "cast-window" && request === castRequest && trusted())
-          cast.prepare(hwnd);
+      handle("networks", () => networks());
+      handle("diagnostics", diagnostics);
+      ipcMain.on("cast-response", (event, generation, request, allow) => {
+        if (valid(event) && win.isFocused())
+          sessions.castResponse(generation, request, allow);
       });
       handle("list", () => android.list());
       handle("connect", (addr: string, code?: string) =>
         android.wifi(addr, code),
       );
-      handle("start", async (id: string, q: Quality) => {
+      handle("start", async (id: string, q: Quality, address?: string) => {
         if (typeof q !== "string" || !Object.hasOwn(presets, q))
           throw Error("Invalid quality");
+        if (id === "@cast") return sessions.start(id, q);
         if (id === "ios") {
+          if (!existsSync(join(dir, "airplay", "uxplay.exe")))
+            throw Error("Bundled UxPlay receiver missing. Repair MirrorLink.");
           if (
-            !existsSync(join(dir, "airplay", "uxplay.exe")) &&
-            !existsSync("C:\\msys64\\ucrt64\\bin\\uxplay.exe")
+            address !== undefined &&
+            !networks().some((n) => n.address === address)
           )
-            throw Error("UxPlay receiver is missing");
+            throw Error("Choose a connected network and retry.");
+          adapter = address;
           return sessions.start(id, q);
         }
         return sessions.start(id, q, async () =>

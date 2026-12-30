@@ -564,3 +564,97 @@ article input {
 .cast-guide .row button {
   flex: 1;
 }
+.viewbar,
+.viewbar [role="group"],
+.record-angle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.viewbar {
+  padding: 0 6px 10px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.viewbar [role="group"] {
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg);
+}
+.viewbar button {
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  padding: 6px 8px;
+  border-radius: 7px;
+}
+.viewbar button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.record-angle {
+  gap: 6px;
+  padding: 0 6px 7px;
+  cursor: pointer;
+}
+.record-angle input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.panel:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  border-radius: 0;
+}
+.stage {
+  overflow: hidden;
+}
+.waiting {
+  overflow: auto;
+  padding: 12px;
+  gap: 8px;
+}
+.waiting .hint {
+  white-space: normal;
+  max-width: 310px;
+  overflow: visible;
+}
+.waiting > * {
+  flex-shrink: 0;
+}
+.waiting > :first-child {
+  margin-top: auto;
+}
+.waiting > :last-child {
+  margin-bottom: auto;
+}
+.waiting button {
+  margin-top: 0;
+}
+.waiting button.primary {
+  color: #0b2922;
+}
+.stalled {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+.stalled button {
+  padding: 4px 8px;
+}
+.receiver-log {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+  font-size: 12px;
+}
+.tools {
+  flex-wrap: wrap;
+}

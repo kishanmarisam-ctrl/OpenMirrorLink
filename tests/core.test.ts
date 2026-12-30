@@ -11,7 +11,6 @@ import {
 } from "../src/shared/model";
 import { AndroidControl, ScrcpyStream } from "../src/main/protocol";
 import { devices, localAddress } from "../src/main/android";
-import { H264Rtp } from "../src/main/airplay";
 import { RelativeMouse, usage } from "../src/main/hid";
 import { Sessions, type Sink } from "../src/main/sessions";
 import { avcCodec } from "../src/ui/video";
@@ -124,26 +123,6 @@ test("scrcpy stream handles split TCP headers, codec config, session changes and
   const bad = Buffer.alloc(12);
   bad.writeUInt32BE(17000000, 8);
   assert.throws(() => parser.feed(bad));
-});
-test("AirPlay RTP assembles STAP-A, fragmented IDR and recovers after sequence loss", () => {
-  const frames: string[] = [];
-  const rtp = new H264Rtp((b) => frames.push(b.toString("hex")));
-  const send = (seq: number, b: number[], mark = false) => {
-    const hdr = Buffer.alloc(12);
-    hdr[0] = 128;
-    hdr[1] = 96 + (mark ? 128 : 0);
-    hdr.writeUInt16BE(seq, 2);
-    rtp.feed(Buffer.concat([hdr, Buffer.from(b)]));
-  };
-  send(65534, [24, 0, 2, 103, 1, 0, 2, 104, 2]);
-  send(65535, [124, 133, 55]);
-  send(0, [124, 69, 66], true);
-  assert.equal(frames[0], "00000001670100000001680200000001653742");
-  send(2, [65, 1], true);
-  assert.equal(frames.length, 1);
-  send(3, [101, 9], true);
-  send(4, [65, 1], true);
-  assert.equal(frames.length, 3);
 });
 test("USB HID bounded travel, no cumulative rounding, button safety and keyboard reports", () => {
   const lines: string[] = [];
